@@ -84,4 +84,30 @@ describe("workforce payroll in satang and Bangkok local dates", () => {
       ),
     ).toMatchObject({ regular: 60, missing: 420 });
   });
+  it("rounds half a satang and overtime separately before adjustments", () => {
+    expect(
+      payrollTotal(
+        month,
+        [shift("2026-02-02", "08:00", "08:31")],
+        { ...rule, basis: "hourly", rate: 101, minutesPerDay: 30 },
+        monthRange(month).end,
+      ),
+    ).toMatchObject({
+      regular: 30,
+      overtime: 1,
+      base: 51,
+      otPay: 3,
+      net: 3054,
+    });
+  });
+  it("caps absence at the monthly base without removing additions", () => {
+    expect(
+      payrollTotal(
+        month,
+        [],
+        { ...rule, monthlyDivisor: 1 },
+        monthRange(month).end,
+      ),
+    ).toMatchObject({ missing: 1440, absence: 3000000, net: 3000 });
+  });
 });

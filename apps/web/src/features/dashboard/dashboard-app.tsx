@@ -502,7 +502,9 @@ function AppShell({ initialPage }: { initialPage: string }) {
               ))}
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href="/account/">{d.account}</Link>
+                <Link prefetch={false} href="/account/">
+                  {d.account}
+                </Link>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -604,7 +606,9 @@ function AppShell({ initialPage }: { initialPage: string }) {
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
-                    <Link href="/account/">{d.account}</Link>
+                    <Link prefetch={false} href="/account/">
+                      {d.account}
+                    </Link>
                   </DropdownMenuItem>
                   {can(access, "settings") && (
                     <DropdownMenuItem onSelect={() => navigate("settings")}>
@@ -723,7 +727,11 @@ function AppShell({ initialPage }: { initialPage: string }) {
                 locale={locale}
                 retry={() => void session.refetch()}
               />
-              <Link className="button button-outline" href="/account/">
+              <Link
+                prefetch={false}
+                className="button button-outline"
+                href="/account/"
+              >
                 {d.account}
               </Link>
             </Card>
@@ -735,7 +743,11 @@ function AppShell({ initialPage }: { initialPage: string }) {
                   ? collaborationMessages[locale].passwordRequired
                   : d.failedSession}
               </h2>
-              <Link className="button button-primary" href="/account/">
+              <Link
+                prefetch={false}
+                className="button button-primary"
+                href="/account/"
+              >
                 {d.account}
               </Link>
             </Card>
@@ -996,7 +1008,9 @@ function AppShell({ initialPage }: { initialPage: string }) {
           )}
           <footer className="app-footer">
             <span>POM Flow · Pomeranian Labs</span>
-            <Link href="/account/">{d.account}</Link>
+            <Link prefetch={false} href="/account/">
+              {d.account}
+            </Link>
           </footer>
         </main>
       </div>

@@ -9,8 +9,8 @@ import { vi, beforeAll, afterAll, describe, it, expect } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import request from "supertest";
-import { readFile, readdir } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import { createApp } from "../../app";
 import { createAuthRepository } from "../auth/auth.repository";
 import { createDocumentRepository } from "../documents/document.repository";
@@ -19,6 +19,7 @@ import { createMemberRepository } from "../members/member.repository";
 import { createBusinessRepository } from "./business.repository";
 import {
   documentInputSchema,
+  conversionTargets,
   supportedDocumentCodes,
   scaled,
   decimal,
@@ -152,6 +153,38 @@ async function approve(doc: { id: string; type: string; revision: number }) {
     }),
   );
   return data(await get(owner, root + "/documents/" + doc.id));
+}
+async function conversionInput(
+  parent: { id: string; revision: number; items: { id: string }[] },
+  target: string,
+) {
+  const source = {
+    documentId: parent.id,
+    revision: parent.revision,
+    selection: [{ itemId: parent.items[0].id, quantity: "1" }],
+  };
+  const details: { paymentId?: string } & Record<string, unknown> = {
+    ...base(target).details,
+  };
+  if (target === "REC" || target === "PV") {
+    const payment = data(
+      await post(
+        owner,
+        root + "/payments",
+        {
+          direction: target === "REC" ? "in" : "out",
+          date: "2026-11-10",
+          amount: "100",
+          method: "transfer",
+          allocations: [{ documentId: parent.id, amount: "100" }],
+        },
+        randomUUID(),
+      ),
+      201,
+    );
+    details.paymentId = payment.id;
+  }
+  return { source, details };
 }
 const legacy = {
   org: randomUUID(),
@@ -1584,4 +1617,203 @@ describe("business APIs with local PostgreSQL only", () => {
     ).toBe(true);
     expect((await get(ordinary, "/platform/organizations")).status).toBe(403);
   });
+  it("approves every document type and exports three localized A4 PDFs", async () => {
+    const output = ".qa/p3-pdf";
+    const capture = process.env.POM_QA_PDF === "1";
+    if (capture) await mkdir(output, { recursive: true });
+    expect(supportedDocumentCodes).toHaveLength(18);
+    for (const type of supportedDocumentCodes) {
+      let extra = {};
+      if (["CN", "DBN", "REC", "PV"].includes(type)) {
+        const parent = await approve(
+          await create(type === "PV" ? "BILL" : "INV"),
+        );
+        extra = await conversionInput(parent, type);
+      }
+      const doc = await approve(await create(type, extra));
+      expect(doc.status, type).toBe("approved");
+      const path = root + "/documents/" + doc.id + "/pdf";
+      const variants = new Set<string>();
+      for (const locale of ["th", "en", "zh-CN"]) {
+        const result = await get(
+          owner,
+          path + "?locale=" + locale + "&download=1",
+        );
+        expect(result.status, type + locale).toBe(200);
+        expect(result.headers["content-disposition"]).toContain("attachment");
+        expect(result.headers["cache-control"]).toBe("no-store");
+        const bytes: Buffer = result.body;
+        const pdf = bytes.toString("latin1");
+        expect(pdf.startsWith("%PDF-")).toBe(true);
+        expect(pdf.trimEnd().endsWith("%%EOF")).toBe(true);
+        expect(pdf).toMatch(/\/MediaBox\s*\[0 0 595\.\d+ 841\.\d+\]/);
+        variants.add(createHash("sha256").update(bytes).digest("hex"));
+        if (capture)
+          await writeFile(output + "/" + type + "-" + locale + ".pdf", bytes);
+      }
+      expect(variants.size).toBe(3);
+      expect(
+        (await get(owner, root + "/documents/" + doc.id)).body.data
+          .outputLocale,
+      ).toBe(doc.outputLocale);
+      expect(
+        (await get(other, otherRoot + "/documents/" + doc.id + "/pdf")).status,
+      ).toBe(404);
+    }
+  }, 180000);
+  it("checks all configured conversion edges, reservations and settlement amounts", async () => {
+    let edges = 0;
+    for (const [from, targets] of Object.entries(conversionTargets)) {
+      for (const target of targets) {
+        const parent = await approve(await create(from));
+        const input = await conversionInput(parent, target);
+        const linked = await approve(await create(target, input));
+        expect(linked.status, from + " -> " + target).toBe("approved");
+        expect(linked.sourceDocumentId).toBe(parent.id);
+        const path = root + "/documents/" + parent.id;
+        if (target === "REC" || target === "PV") {
+          expect(linked.total).toBe("100.00");
+          expect(data(await get(owner, path + "/balance")).remaining).toBe(
+            "970.00",
+          );
+          await post(
+            owner,
+            root + "/payments/" + input.details.paymentId + "/reverse",
+            { reason: "QA reversal" },
+          ).expect(204);
+          expect(data(await get(owner, path + "/balance")).remaining).toBe(
+            "1070.00",
+          );
+          expect(
+            data(await get(owner, root + "/documents/" + linked.id)).status,
+          ).toBe("cancelled");
+        } else {
+          const note = target === "CN" || target === "DBN";
+          const choices = data(
+            await get(owner, path + "/conversion-options?target=" + target),
+          );
+          expect(choices[0].available).toBe(note ? "10.000" : "9.000");
+          if (note)
+            expect(data(await get(owner, path + "/balance")).remaining).toBe(
+              target === "CN" ? "963.00" : "1177.00",
+            );
+        }
+        edges++;
+      }
+    }
+    expect(edges).toBe(21);
+  }, 120000);
+  it("checks built-in roles against sales, purchasing, payroll and foreign data", async () => {
+    const sale = await create("QTN"),
+      purchase = await create("PO");
+    const member = await signup("role-check");
+    data(
+      await post(owner, root + "/members", {
+        existing: true,
+        email: "role-check@local.example",
+        roleKey: "admin",
+      }),
+      201,
+    );
+    for (const roleKey of [
+      "owner",
+      "admin",
+      "sales",
+      "purchasing",
+      "approver",
+      "viewer",
+    ]) {
+      const user = roleKey === "owner" ? owner : member;
+      if (user === member && roleKey !== "admin")
+        await patch(owner, root + "/members/" + member.id + "/role", {
+          roleKey,
+        }).expect(200);
+      const manager = ["owner", "admin"].includes(roleKey);
+      for (const doc of [sale, purchase]) {
+        const path = root + "/documents/" + doc.id;
+        const allowed =
+          doc === sale ? roleKey !== "purchasing" : roleKey !== "sales";
+        expect((await get(user, path)).status, roleKey + doc.type).toBe(
+          allowed ? 200 : 403,
+        );
+        if (!allowed || roleKey === "viewer")
+          expect((await get(user, path + "/pdf")).status).toBe(403);
+        const canCreate =
+          manager ||
+          (doc === sale ? roleKey === "sales" : roleKey === "purchasing");
+        expect(
+          (await post(user, root + "/documents", base(doc.type), randomUUID()))
+            .status,
+          roleKey + doc.type,
+        ).toBe(canCreate ? 201 : 403);
+      }
+      for (const path of ["/members", "/workforce/people"]) {
+        expect((await get(user, root + path)).status, roleKey + path).toBe(
+          manager ? 200 : 403,
+        );
+        expect((await get(user, otherRoot + path)).status).toBe(403);
+      }
+      expect(
+        (await get(user, otherRoot + "/documents/" + sale.id)).status,
+      ).toBe(403);
+    }
+  }, 60000);
+  it("serializes concurrent duplicate creates, revision edits and competing settlements", async () => {
+    const admin = await signup("competing");
+    data(
+      await post(owner, root + "/members", {
+        existing: true,
+        email: "competing@local.example",
+        roleKey: "admin",
+      }),
+      201,
+    );
+    const key = randomUUID();
+    const replies = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        post(owner, root + "/documents", base("INV"), key),
+      ),
+    );
+    expect(replies.map((r) => r.status).sort()).toEqual([
+      200, 200, 200, 200, 201,
+    ]);
+    expect(new Set(replies.map((r) => r.body.data.id)).size).toBe(1);
+    const draft = replies[0].body.data,
+      path = root + "/documents/" + draft.id;
+    const edits = await Promise.all(
+      ["First", "Second"].map((remarks, index) =>
+        patch(index ? admin : owner, path, {
+          ...base("INV"),
+          revision: draft.revision,
+          remarks,
+        }),
+      ),
+    );
+    expect(edits.map((r) => r.status).sort()).toEqual([200, 409]);
+    const invoice = await approve(data(await get(owner, path)));
+    const requests = await Promise.all(
+      [owner, admin].map((user) =>
+        post(
+          user,
+          root + "/payments",
+          {
+            direction: "in",
+            date: "2026-11-10",
+            method: "cash",
+            amount: "700",
+            allocations: [{ documentId: invoice.id, amount: "700" }],
+          },
+          randomUUID(),
+        ),
+      ),
+    );
+    expect(requests.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(requests.find((r) => r.status === 409)?.body.error.code).toBe(
+      "PAYMENT_EXCEEDS_BALANCE",
+    );
+    expect(data(await get(owner, path + "/balance"))).toMatchObject({
+      paid: "700.00",
+      remaining: "370.00",
+    });
+  }, 30000);
 });

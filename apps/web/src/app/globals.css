@@ -4805,3 +4805,34 @@
 .document-choice-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width:1100px) { .document-type-picker .type-list { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width:600px) { .document-type-picker .type-list { grid-template-columns: minmax(0,1fr); } }
+
+.notice-trigger svg {
+  display: none;
+}
+@media (max-width: 900px) {
+  .app-header .notice-trigger {
+    position: relative;
+    width: 44px;
+    padding: 0;
+  }
+  .notice-trigger svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+  }
+  .notice-trigger svg + span {
+    display: none;
+  }
+  .notice-trigger .notice-dot {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 10px;
+    color: var(--primary);
+  }
+}
+@media (max-width: 359px) {
+  .app-header .mobile-brand {
+    display: none;
+  }
+}

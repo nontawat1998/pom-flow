@@ -54,14 +54,30 @@ export function NoticeInbox({
     <>
       <Button
         variant="outline"
+        className="notice-trigger"
+        title={t.notifications}
+        aria-label={t.notifications}
         onClick={() => {
           setPage(1);
           setOpen(true);
         }}
       >
-        {t.notifications}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M5 10a7 7 0 0 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7ZM10 20a2.5 2.5 0 0 0 4 0" />
+        </svg>
+        <span>{t.notifications}</span>
         {query.data?.some((n) => !n.readAt) && (
-          <span aria-hidden="true">●</span>
+          <span className="notice-dot" aria-hidden="true">
+            ●
+          </span>
         )}
       </Button>
       <AppDialog

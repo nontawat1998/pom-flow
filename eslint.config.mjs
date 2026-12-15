@@ -30,6 +30,8 @@ const config = [
       "**/out/**",
       "**/.next-old*/**",
       "**/out-old*/**",
+      "**/.next-preverify-*/**",
+      "**/out-preverify-*/**",
       "**/dist/**",
       "**/next-env.d.ts",
       ".qa/**",
