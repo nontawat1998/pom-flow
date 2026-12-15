@@ -1,0 +1,28 @@
+{
+  "name": "@pom/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "types": "./src/index.ts",
+    "import": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "backup": "node --env-file=../../apps/api/.env dist/backup-cli.js backup",
+    "restore": "node --env-file=../../apps/api/.env dist/backup-cli.js restore",
+    "generate": "drizzle-kit generate",
+    "migrate": "node --env-file=../../apps/api/.env dist/migrate.js",
+    "check": "node --env-file=../../apps/api/.env dist/check.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
+    "drizzle-orm": "^0.44.7",
+    "ws": "^8.22.2",
+    "zod": "4.1.13"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "drizzle-kit": "^0.31.7"
+  }
+}

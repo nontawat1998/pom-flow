@@ -1,0 +1,30 @@
+{
+  "name": "pom-flow",
+  "private": true,
+  "packageManager": "pnpm@10.28.2",
+  "scripts": {
+    "dev:web": "pnpm --filter @pom/web dev",
+    "dev:api": "pnpm --filter @pom/api dev",
+    "dev": "concurrently -k \"pnpm dev:api\" \"pnpm dev:web\"",
+    "lint": "eslint .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "build": "pnpm -r build",
+    "db:generate": "pnpm --filter @pom/db generate",
+    "db:check": "pnpm --filter @pom/db build && pnpm --filter @pom/db check",
+    "db:migrate": "pnpm --filter @pom/db build && pnpm --filter @pom/db migrate"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.16",
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^22.19.0",
+    "@types/supertest": "^6.0.3",
+    "concurrently": "^9.2.1",
+    "eslint": "^9.39.0",
+    "eslint-config-next": "16.4.5",
+    "supertest": "^7.1.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^3.2.4"
+  }
+}

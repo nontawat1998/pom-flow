@@ -1,0 +1,31 @@
+{
+  "name": "@pom/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "build": "tsc",
+    "start": "node --env-file-if-exists=.env dist/apps/api/src/server.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "@pom/db": "workspace:*",
+    "@pom/document-core": "workspace:*",
+    "@pom/shared": "workspace:*",
+    "cors": "^2.8.5",
+    "drizzle-orm": "^0.44.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.3",
+    "helmet": "^8.1.0",
+    "pdfkit": "^0.20.2",
+    "pino": "^10.1.0",
+    "zod": "4.1.13"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.5",
+    "@types/pdfkit": "^0.17.7",
+    "tsx": "^4.20.6"
+  }
+}

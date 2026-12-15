@@ -1,0 +1,3 @@
+# POM Flow
+
+Use pnpm workspaces and strict TypeScript. Preserve static export compatibility in apps/web; business APIs belong in Express under /api/v1. Keep translations centralized (th, en, zh-CN). Use CSS semantic tokens and shared registry-driven navigation. Never trust client roles or organization IDs for API authorization. Protected APIs must fail closed until trusted session authentication exists. Preview fixtures are never live business data. No CI/CD in Phase 1. Run lint, typecheck, test and build before reporting completion. Do not execute migrations, connect shared databases or deploy without task-specific authorization.

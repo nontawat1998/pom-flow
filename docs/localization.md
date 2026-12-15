@@ -1,0 +1,3 @@
+# Localization
+
+Exactly `th`, `en`, `zh-CN`, default Thai. `messages.ts` centrally owns visible application labels and type names. Language changes update the UI and HTML lang without logout. Browser preference persists in localStorage using useSyncExternalStore (including storage changes across tabs). Storage contains no session token. Persisting preferences on a real user account is deferred until authentication exists. Dates use Intl with explicit Asia/Bangkok time zone and amounts use THB currency formatting. UI language does not alter stored company names, customer names or document content. PDF language is a separate future field.
