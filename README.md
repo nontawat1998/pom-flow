@@ -23,10 +23,14 @@ pnpm.cmd dev
 Web: http://127.0.0.1:3000. API: http://127.0.0.1:4000. Check ports first and stop only your own processes with Ctrl+C. PowerShell users can call pnpm.cmd to avoid execution-policy blocking the .ps1 shim.
 
 ```powershell
-pnpm.cmd lint
-pnpm.cmd typecheck
-pnpm.cmd test
-pnpm.cmd build
+pnpm.cmd verify # lint, typecheck, tests, build and output checks
+```
+
+The [CI workflow](.github/workflows/ci.yml) runs the same checks for pull requests targeting main and pushes to main. It uses disposable PGlite fixtures. See [delivery checks](docs/deployment.md) for the local procedure.
+
+Run database operations separately with target-specific authorization.
+
+```powershell
 pnpm.cmd db:generate # SQL generation only
 pnpm.cmd db:check    # explicit read-only connectivity/schema check
 pnpm.cmd db:migrate # writes pending migrations; authorized target only

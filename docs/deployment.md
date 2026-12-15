@@ -1,6 +1,12 @@
 # Runtime requirements
 
-This is an operating plan. No deployment or CI/CD is configured.
+## Delivery checks
+
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting main, pushes to main and manual dispatch. It has read-only repository permissions and no deployment step. It requires no application secrets. GitHub must have Actions enabled for checks to run.
+
+For local verification, use Node 22.19+ and the pnpm version declared in package.json. Start with a clean checkout without environment files. Inspect `git ls-files -ci --exclude-standard` for tracked files that match ignore rules. Resolve any matches before publishing. This check only examines paths.
+
+Run `pnpm install --frozen-lockfile` and then `pnpm verify`. The checks stop on the first failure. The test suite uses isolated PostgreSQL WASM fixtures. The final step checks the compiled database and API entry points and the exported home, account and settings pages. Database operations and release approvals remain separate.
 
 ## Health checks
 
