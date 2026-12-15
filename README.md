@@ -24,11 +24,14 @@ Web: http://127.0.0.1:3000. API: http://127.0.0.1:4000. Check ports first and st
 
 ```powershell
 pnpm.cmd verify # lint, typecheck, tests, build and output checks
+pnpm.cmd qa:load # isolated document pagination benchmark
 ```
 
 The [CI workflow](.github/workflows/ci.yml) runs the same checks for pull requests targeting main and pushes to main. It uses disposable PGlite fixtures. See [delivery checks](docs/deployment.md) for the local procedure.
 
 Run database operations separately with target-specific authorization.
+
+See [P4 verification](docs/p4-verification.md) for the development scenarios, load profile and measurement limits.
 
 ```powershell
 pnpm.cmd db:generate # SQL generation only

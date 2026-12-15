@@ -1816,4 +1816,71 @@ describe("business APIs with local PostgreSQL only", () => {
       remaining: "370.00",
     });
   }, 30000);
+  it("P4 document load checks pagination and tenant isolation under concurrent reads", async () => {
+    // Use the same search prefix in both tenants so a missing organization
+    // predicate breaks both the count and the page checks.
+    const prefix = "P4LOAD-";
+    const seed = (path: string, user: User, count: number) =>
+      pg.query(
+        `insert into documents
+         (organization_id,type,number,date,party,tax_rate,subtotal,tax,total,
+          net_payable,created_by,idempotency_key,request_hash)
+         select $1::uuid,'INV',$2::text || lpad(i::text,5,'0'),
+                '2026-11-10','P4 performance fixture',0,i,0,i,i,
+                $3::uuid,gen_random_uuid(),'p4-load'
+         from generate_series(1,$4::int) as i`,
+        [path.split("/").pop(), prefix, user.id, count],
+      );
+    await seed(root, owner, 10000);
+    await seed(otherRoot, other, 10);
+    const list =
+      "/documents?type=INV&from=2026-11-01&to=2026-11-30&sort=number&q=" +
+      prefix;
+    const sample = async (index: number) => {
+      const foreign = index % 4 === 3;
+      const path = foreign ? otherRoot : root;
+      const user = foreign ? other : index % 4 === 1 ? approver : owner;
+      const page = [1, 200, 400, 1][index % 4];
+      const total = foreign ? 10 : 10000;
+      const start = performance.now();
+      const response = await get(user, path + list + "&page=" + page);
+      const latency = performance.now() - start;
+      expect(response.status).toBe(200);
+      const result = response.body.data;
+      expect(result.total).toBe(total);
+      expect(result.rows).toHaveLength(Math.min(25, total));
+      const first = total - (page - 1) * 25;
+      for (const [offset, row] of result.rows.entries()) {
+        expect(row.organizationId).toBe(path.split("/").pop());
+        expect(row.number).toBe(
+          prefix + String(first - offset).padStart(5, "0"),
+        );
+      }
+      return latency;
+    };
+    for (let i = 0; i < 4; i++) await sample(i);
+    for (const concurrency of [1, 4, 8]) {
+      const times: number[] = [];
+      const start = performance.now();
+      for (let i = 0; i < 40; i += concurrency) {
+        times.push(
+          ...(await Promise.all(
+            Array.from({ length: concurrency }, (_, j) => sample(i + j)),
+          )),
+        );
+      }
+      const elapsed = performance.now() - start;
+      times.sort((a, b) => a - b);
+      const percentile = (p: number) =>
+        Math.round(times[Math.ceil(times.length * p) - 1]);
+      console.log("P4 PGlite", {
+        concurrency,
+        requests: times.length,
+        p50Ms: percentile(0.5),
+        p95Ms: percentile(0.95),
+        maxMs: percentile(1),
+        requestsPerSecond: Math.round((times.length * 1000) / elapsed),
+      });
+    }
+  }, 120000);
 });

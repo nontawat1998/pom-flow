@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @pom/db build && vitest run",
     "build": "pnpm -r build",
+    "qa:load": "pnpm --filter @pom/db build && vitest run apps/api/src/modules/business/business.integration.test.ts -t \"P4 document load\"",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && node scripts/check-build.mjs",
     "db:generate": "pnpm --filter @pom/db generate",
     "db:check": "pnpm --filter @pom/db build && pnpm --filter @pom/db check",
