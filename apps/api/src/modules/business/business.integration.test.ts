@@ -2,7 +2,10 @@ import {
   makeBackup,
   restoreBackup,
 } from "../../../../../packages/db/src/backup";
-import { beforeAll, afterAll, describe, it, expect } from "vitest";
+import { databaseReady } from "@pom/db";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { sessionHash } from "../auth/auth.service";
+import { vi, beforeAll, afterAll, describe, it, expect } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import request from "supertest";
@@ -25,6 +28,7 @@ import type { Express } from "express";
 const origin = "http://127.0.0.1:4300",
   password = "Local integration password 2026!";
 type User = { cookie: string; csrf: string; id: string };
+let business: ReturnType<typeof createBusinessRepository>;
 let docRepo: ReturnType<typeof createDocumentRepository>;
 let pg: PGlite,
   app: Express,
@@ -201,6 +205,7 @@ beforeAll(async () => {
   const db = drizzle(pg) as unknown as Database,
     auth = createAuthRepository("", { db, close: () => pg.close() });
   docRepo = createDocumentRepository(db);
+  business = createBusinessRepository(db, ".qa/business-test-files");
   app = createApp(
     { WEB_ORIGIN: origin },
     {
@@ -209,7 +214,7 @@ beforeAll(async () => {
       documents: docRepo,
       workflows: createWorkflowRepository(db),
       members: createMemberRepository(db),
-      business: createBusinessRepository(db, ".qa/business-test-files"),
+      business,
     },
   );
   owner = await signup("owner");
@@ -280,6 +285,53 @@ afterAll(async () => {
   await pg?.close();
 });
 describe("business APIs with local PostgreSQL only", () => {
+  it("checks migration timestamps, hashes and application tables locally", async () => {
+    const db = drizzle(pg) as unknown as Database;
+    await pg.exec(
+      "create schema drizzle; create table drizzle.__drizzle_migrations (hash text, created_at bigint)",
+    );
+    expect(await databaseReady(db)).toBe(false);
+    for (const migration of readMigrationFiles({
+      migrationsFolder: "packages/db/migrations",
+    }))
+      await pg.query(
+        "insert into drizzle.__drizzle_migrations values ($1,$2)",
+        [migration.hash, migration.folderMillis],
+      );
+    expect(await databaseReady(db)).toBe(true);
+    await pg.exec("update drizzle.__drizzle_migrations set hash='mismatch'");
+    expect(await databaseReady(db)).toBe(false);
+  });
+  it("rejects stale authority inside the document write transaction", async () => {
+    const db = drizzle(pg) as unknown as Database;
+    const org = root.split("/")[2];
+    const tenant = await createAuthRepository("", {
+      db,
+      close: async () => {},
+    }).store.getTenant(owner.id, org);
+    const attempt = (token: string) =>
+      docRepo.create(
+        tenant!,
+        owner.id,
+        sessionHash(token),
+        documentInputSchema.parse(base("INV")),
+        randomUUID(),
+      );
+    await expect(attempt("invalid")).rejects.toMatchObject({ status: 401 });
+    const toggle = (enabled: boolean) =>
+      pg.query(
+        "update organization_features set enabled=$1 where organization_id=$2 and resource='INV'",
+        [enabled, org],
+      );
+    await toggle(false);
+    try {
+      await expect(attempt(owner.cookie.split("=")[1])).rejects.toMatchObject({
+        status: 403,
+      });
+    } finally {
+      await toggle(true);
+    }
+  });
   it("records personal shifts, scopes pay by member and locks confirmed monthly statements", async () => {
     const api = root + "/workforce",
       month = "2024-02",
@@ -1366,14 +1418,15 @@ describe("business APIs with local PostgreSQL only", () => {
       await expect(
         restoreBackup(target, archive, secret + "wrong"),
       ).rejects.toThrow();
+      const damaged = Buffer.from(archive);
+      damaged[damaged.length - 1] ^= 1;
+      await expect(restoreBackup(target, damaged, secret)).rejects.toThrow();
       await restoreBackup(target, archive, secret);
-      for (const table of [
-        "documents",
-        "audit_logs",
-        "stock_movements",
-        "approval_actions",
-        "private_file_contents",
-      ]) {
+      const { rows } = await pg.query<{ table_name: string }>(
+        "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name <> 'sessions'",
+      );
+      expect(rows).toHaveLength(31);
+      for (const { table_name: table } of rows) {
         const query =
           "select count(*)::int as count,md5(string_agg(to_jsonb(t)::text,'' order by to_jsonb(t)::text)) as checksum from " +
           table +
@@ -1392,6 +1445,47 @@ describe("business APIs with local PostgreSQL only", () => {
       await restored.close();
     }
   }, 60000);
+  it("limits file uploads per process", async () => {
+    const isolated = createApp({ WEB_ORIGIN: origin }, { business });
+    const upload = () =>
+      request(isolated)
+        .post("/api/v1" + root + "/files")
+        .set("Origin", origin)
+        .send({});
+    for (let i = 0; i < 60; i++) await upload().expect(400);
+    await upload().expect("Retry-After", /^\d+$/).expect(429);
+  });
+  it("refuses the third concurrent PDF and releases both slots", async () => {
+    const doc = await create("QTN");
+    const pdf = () =>
+      get(owner, root + "/documents/" + doc.id + "/pdf?locale=en").then(
+        (r) => r.status,
+      );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi
+      .spyOn(business, "signerNames")
+      .mockImplementation(async () => {
+        await gate;
+        return {};
+      });
+    const pair = Promise.all([pdf(), pdf()]);
+    try {
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), {
+        timeout: 5000,
+      });
+      await get(owner, root + "/documents/" + doc.id + "/pdf")
+        .expect("Retry-After", "1")
+        .expect(429);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+    expect(await pair).toEqual([200, 200]);
+    expect(await pdf()).toBe(200);
+  }, 20000);
   it("provisions organizations for a separate owner without granting platform-wide tenant access or changing existing passwords", async () => {
     const ordinary = await signup("tenant-owner");
     const account = await authStoreUser("tenant-owner@local.example");

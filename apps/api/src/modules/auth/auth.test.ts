@@ -317,6 +317,53 @@ describe("sessions and tenant authorization", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(() => createApp({ NODE_ENV: "production" })).toThrow();
   });
+  it("validates web origins and restricts cross-site cookies to HTTPS production", async () => {
+    for (const WEB_ORIGIN of [
+      "https://pom.example/path",
+      "ftp://pom.example",
+      "https://user@pom.example",
+      "https://pom.example?q=1",
+    ])
+      expect(() => createApp({ WEB_ORIGIN })).toThrow();
+    expect(() => createApp({ SESSION_COOKIE_SAMESITE: "none" })).toThrow();
+    const app = createApp(
+      {
+        NODE_ENV: "production",
+        WEB_ORIGIN: "https://pom.example/",
+        SESSION_COOKIE_SAMESITE: "none",
+      },
+      { store: memoryStore().store },
+    );
+    const r = await request(app)
+      .post("/api/v1/auth/register")
+      .set("Origin", "https://pom.example")
+      .send(credentials)
+      .expect(200);
+    const flags = String(r.headers["set-cookie"][0]).split("; ").slice(1);
+    expect(flags).toEqual(
+      expect.arrayContaining(["Path=/", "HttpOnly", "Secure", "SameSite=None"]),
+    );
+  });
+  it("limits registrations independently of login", async () => {
+    const { app } = setup();
+    for (let i = 0; i < 10; i++)
+      await request(app)
+        .post("/api/v1/auth/register")
+        .set("Origin", origin)
+        .send({})
+        .expect(400);
+    await request(app)
+      .post("/api/v1/auth/register")
+      .set("Origin", origin)
+      .send({})
+      .expect("Retry-After", /^\d+$/)
+      .expect(429);
+    await request(app)
+      .post("/api/v1/auth/login")
+      .set("Origin", origin)
+      .send({})
+      .expect(400);
+  });
   it("rate limits repeated sign-in attempts and validates inputs before storage", async () => {
     const { app, users } = setup();
     expect(

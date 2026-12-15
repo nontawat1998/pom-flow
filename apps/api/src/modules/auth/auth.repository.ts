@@ -44,7 +44,6 @@ export function createAuthRepository(
         and(
           eq(members.userId, userId),
           eq(members.active, true),
-          eq(members.active, true),
         ),
       );
   const store: AuthStore = {

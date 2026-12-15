@@ -6,6 +6,8 @@ The default workspace now uses real authenticated organization data. There is no
 
 ## Development schema status
 
+The [migration journal](packages/db/migrations/meta/_journal.json) defines the expected history through 0011 (attendance and payroll). Applied state is environment-specific. See [runtime checks and limits](docs/deployment.md) and [restore rehearsal](docs/backup-restore.md). The record below is historical.
+
 Migrations `0005_handy_silver_samurai.sql`, `0006_old_clea.sql` and `0007_groovy_queen_noir.sql` were applied to the explicitly authorized Neon development database on2026-11-10. Migration history0000–0007 matches local checksums;23 public tables are present and legacy account/member/document values checked before/after were preserved. See [migration verification](docs/neon-migration-0005-0007.md) and [current business implementation](docs/current-business-implementation.md).
 
 ## Run locally
@@ -15,7 +17,8 @@ Node 22.19+ and pnpm 10.28.2. Backend credentials belong in `apps/api/.env`; pub
 ```powershell
 cd D:\pom-flow
 $env:Path = "D:\pom-flow\.tools\node_modules\.bin;$env:Path"
-pnpm.cmd install
+pnpm.cmd install --frozen-lockfile
+pnpm.cmd --filter @pom/db build
 pnpm.cmd dev
 ```
 

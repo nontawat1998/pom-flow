@@ -273,7 +273,10 @@ export function documentRouter(
       if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND");
       if (!can(tenant, doc.type) || !can(tenant, doc.type, "export"))
         throw new ApiError(403, "PERMISSION_DENIED");
-      if (activePdfs >= 2) throw new ApiError(429, "PDF_BUSY");
+      if (activePdfs >= 2) {
+        res.set("Retry-After", "1");
+        throw new ApiError(429, "PDF_BUSY");
+      }
       const locale =
         z.enum(["th", "en", "zh-CN"]).optional().parse(req.query.locale) ??
         doc.outputLocale;

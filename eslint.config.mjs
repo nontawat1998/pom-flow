@@ -28,6 +28,8 @@ const config = [
     ignores: [
       "**/.next/**",
       "**/out/**",
+      "**/.next-old*/**",
+      "**/out-old*/**",
       "**/dist/**",
       "**/next-env.d.ts",
       ".qa/**",

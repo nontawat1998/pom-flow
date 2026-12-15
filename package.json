@@ -8,7 +8,7 @@
     "dev": "concurrently -k \"pnpm dev:api\" \"pnpm dev:web\"",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
-    "test": "vitest run",
+    "test": "pnpm --filter @pom/db build && vitest run",
     "build": "pnpm -r build",
     "db:generate": "pnpm --filter @pom/db generate",
     "db:check": "pnpm --filter @pom/db build && pnpm --filter @pom/db check",

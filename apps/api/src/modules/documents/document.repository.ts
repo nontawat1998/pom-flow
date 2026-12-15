@@ -10,7 +10,6 @@ import {
   or,
   desc,
   sql,
-  gt,
 } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -26,10 +25,8 @@ import {
   documentItems,
   stockMovements,
   documentSequences,
-  sessions,
   members,
   rolePermissions,
-  organizationFeatures,
   auditLogs,
   workflowInstances,
   workflowDefinitions,
@@ -911,55 +908,12 @@ export function createDocumentRepository(
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${tenant.organizationId + ":financial"},0))`,
           );
-        const session = await tx
-          .select()
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.tokenHash, sessionHash),
-              eq(sessions.userId, userId),
-              gt(sessions.expiresAt, new Date()),
-            ),
-          )
-          .for("share");
-        if (!session.length) throw new ApiError(401, "AUTHENTICATION_REQUIRED");
-        const membership = await tx
-          .select()
-          .from(members)
-          .where(
-            and(
-              eq(members.organizationId, tenant.organizationId),
-              eq(members.userId, userId),
-              eq(members.active, true),
-            ),
-          )
-          .for("share");
-        if (!membership.length)
-          throw new ApiError(403, "ORGANIZATION_ACCESS_DENIED");
-        const grants = await tx
-          .select()
-          .from(rolePermissions)
-          .where(
-            and(
-              eq(rolePermissions.roleId, membership[0].roleId),
-              eq(rolePermissions.resource, input.type),
-              eq(rolePermissions.action, "create"),
-            ),
-          )
-          .for("share");
-        const enabled = await tx
-          .select()
-          .from(organizationFeatures)
-          .where(
-            and(
-              eq(organizationFeatures.organizationId, tenant.organizationId),
-              eq(organizationFeatures.resource, input.type),
-              eq(organizationFeatures.enabled, true),
-            ),
-          )
-          .for("share");
-        if (!grants.length || !enabled.length)
-          throw new ApiError(403, "PERMISSION_DENIED");
+        await authorizeTx(
+          tx,
+          { organizationId: tenant.organizationId, userId, sessionHash },
+          input.type,
+          "create",
+        );
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${tenant.organizationId + ":" + userId + ":" + key},0))`,
         );

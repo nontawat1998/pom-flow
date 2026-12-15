@@ -6,7 +6,14 @@ export const envSchema = z
       .default("development"),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     HOST: z.string().default("127.0.0.1"),
-    WEB_ORIGIN: z.string().url().default("http://127.0.0.1:3000"),
+    WEB_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => {
+        const url = URL.parse(value);
+        return url && (url.origin === value || url.origin + "/" === value);
+      }, "Expected a single HTTP(S) origin")
+      .transform((value) => new URL(value).origin)
+      .default("http://127.0.0.1:3000"),
     DATABASE_URL: z.string().url().optional(),
     MEMBER_NAMES_ENABLED: z
       .enum(["true", "false"])

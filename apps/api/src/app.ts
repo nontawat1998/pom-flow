@@ -14,6 +14,7 @@ import {
   createDocumentRepository,
   type DocumentRepository,
 } from "./modules/documents/document.repository.js";
+import { databaseReady } from "@pom/db";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -28,6 +29,8 @@ import { envSchema } from "./config/env.js";
 export function createApp(
   environment: Record<string, string | undefined> = process.env,
   options: {
+    readiness?: () => Promise<boolean>;
+    readinessTimeoutMs?: number;
     store?: AuthStore;
     members?: MemberRepository;
     workflows?: WorkflowRepository;
@@ -76,6 +79,38 @@ export function createApp(
           namesEnabled: env.MEMBER_NAMES_ENABLED,
         })
       : null;
+  app.get("/api/v1/health/live", (_req, res) => {
+    res.set("Cache-Control", "no-store").json({ data: { status: "ok" } });
+  });
+  const probe =
+    options.readiness ??
+    (connection ? () => databaseReady(connection.db) : null);
+  let pending: Promise<boolean> | undefined;
+  app.get("/api/v1/health/ready", async (_req, res) => {
+    // Share outstanding work even after the HTTP deadline to bound pool usage.
+    let ready = false;
+    if (probe) {
+      pending ??= Promise.resolve()
+        .then(probe)
+        .catch(() => false)
+        .finally(() => {
+          pending = undefined;
+        });
+      let timer: NodeJS.Timeout | undefined;
+      const deadline = new Promise<boolean>((resolve) => {
+        timer = setTimeout(
+          () => resolve(false),
+          options.readinessTimeoutMs ?? 3000,
+        );
+      });
+      ready = await Promise.race([pending, deadline]);
+      clearTimeout(timer);
+    }
+    res
+      .set("Cache-Control", "no-store")
+      .status(ready ? 200 : 503)
+      .json({ data: { status: ready ? "ready" : "unavailable" } });
+  });
   const store = options.store ?? connection?.store;
   app.locals.closeDatabase = connection?.close ?? (async () => {});
   app.use(

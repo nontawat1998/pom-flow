@@ -8,6 +8,45 @@ describe("foundation API", () => {
     expect(r.status).toBe(200);
     expect(r.body.data.database).toBe("not_configured");
   });
+  it("keeps liveness independent and fails readiness closed", async () => {
+    await request(app).get("/api/v1/health/live").expect(200);
+    await request(app).get("/api/v1/health/ready").expect(503);
+    for (const readiness of [
+      async () => false,
+      async () => {
+        throw new Error("private details");
+      },
+    ]) {
+      await request(createApp({}, { readiness }))
+        .get("/api/v1/health/ready")
+        .expect("Cache-Control", "no-store")
+        .expect(503, { data: { status: "unavailable" } });
+    }
+  });
+  it("bounds outstanding probes and recovers after a timeout", async () => {
+    let finish!: (ready: boolean) => void;
+    let calls = 0;
+    const probeApp = createApp(
+      {},
+      {
+        readinessTimeoutMs: 20,
+        readiness: () => {
+          calls++;
+          return calls === 1
+            ? new Promise<boolean>((resolve) => {
+                finish = resolve;
+              })
+            : Promise.resolve(true);
+        },
+      },
+    );
+    const ready = () => request(probeApp).get("/api/v1/health/ready");
+    await ready().expect(503);
+    await ready().expect(503);
+    expect(calls).toBe(1);
+    finish(false);
+    await ready().expect(200);
+  });
   it("rejects forged client identity and organization headers", async () => {
     const r = await request(app)
       .get("/api/v1/dashboard")

@@ -53,9 +53,7 @@ function secret(passphrase: string, salt: Buffer) {
     );
   return scryptSync(passphrase, salt, 32);
 }
-async function schemaTables(
-  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
-) {
+export async function schemaTables(tx: Pick<Database, "execute">) {
   const result = await tx.execute(
     sql`select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name`,
   );
