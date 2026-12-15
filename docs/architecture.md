@@ -1,13 +1,18 @@
-> Historical architecture baseline. Sessions and organization switching were subsequently implemented. The latest master data, payments, files, access and document changes are described in [current business implementation](current-business-implementation.md). Pending migrations0005–0007 have only been tested locally, without Neon access.
+# POM Flow architecture
 
-# Architecture
+## Client and navigation
 
-Native pnpm monorepo. `apps/web` is Next.js App Router with `output: export` and a client application shell. Static hosting does not require Next.js server actions or sessions. Express owns `/api/v1`. React Query fetches the public health contract; TanStack Table renders document rows. Recharts renders monthly analytics. Shared package provides contracts, document registry and pure effective permission evaluation. Database package provides Drizzle models and a lazy Neon factory; no database client is created during UI rendering or startup.
+Next.js exports static pages at `/`, `/settings/` and `/account/`. The React shell fetches session and organization data through Express. React Query keys include the active organization for tenant data. The dashboard uses TanStack Table for records and Recharts for analytics. Shared registries and th/en/zh-CN dictionaries supply document labels and permissions.
 
-App shell has one outer container, a persistent 260px sidebar separated by a vertical border, and main content. Responsive navigation becomes a drawer. Default preview is visibly labelled and uses a separate fixture module. Live mode shows no fixture numbers or rows. Preview role changes are presentation exercises only.
+The dashboard stores the section and optional document UUID in a URL fragment. Examples include `/#QTN`, `/#payments`, `/#workforce` and `/#documents/<uuid>`. A reload restores the selection. Back and Forward restore prior entries. Unknown sections fall back to the entry page. Search text, form contents and session material stay out of links. A link never switches the organization. The API verifies document access in the current organization.
 
-Protected endpoints currently return 401, even with forged role or tenant headers. Authentication is deliberately deferred to Phase 2. Future middleware must derive user and tenant from verified server sessions and membership, load permissions on the server, and enforce resource scopes in repository queries. Never pass browser role previews to authorization.
+## Request and data boundaries
 
-Next phases: session/auth + tenant membership; master data; a shared document identity/items/reference model with type-specific validation; versioned workflow definitions and immutable approval actions. No document CRUD, financial totals or approval engine is claimed in Phase 1.
+- Express owns `/api/v1`. A hashed session resolves the user. Tenant routes resolve active membership from the database. Writes require the trusted origin and CSRF. See [authentication](authentication.md).
+- `tenantContext` in `auth.guards.ts` checks common request policy. Routes that need an actual document or personal identifier enforce the corresponding scope separately. State changes recheck locked authority inside the transaction. Manager operations require both a management role and the settings grant. See [permissions](permissions.md).
+- Document queries live in `document.queries.ts`. The document repository handles numbering, optimistic revisions, idempotent creates and conversion writes. The business repository composes payment, file and workforce repositories. The document core uses exact decimal arithmetic and shared validation.
+- Workflow versions, actions and document signatures are persisted. Signed document PDFs are generated on demand. [Approval rules](workflows.md) and [business operations](current-business-implementation.md) describe the scope.
 
-Navigation uses local section state for Phase 1. Deep links and browser history for document/detail pages remain deferred. No queues, Redis, Turborepo or automated deployment.
+## Operations
+
+The [Drizzle journal](../packages/db/migrations/meta/_journal.json) defines migration order. The [database guide](database.md) distinguishes expected and applied state. See [runtime requirements](deployment.md) and [backup and restore](backup-restore.md). There is no automated deployment.

@@ -1,9 +1,9 @@
 import { issuerProfileSchema } from "@pom/document-core";
 import { Router } from "express";
 import { z } from "zod";
-import { can, canManageMembers, assignableRoleKeys } from "@pom/shared";
-import type { AuthGuards } from "../auth/auth.guards.js";
-import { ApiError } from "../auth/auth.service.js";
+import { assignableRoleKeys } from "@pom/shared";
+import { tenantContext, type AuthGuards } from "../auth/auth.guards.js";
+
 import type { MemberRepository } from "./member.repository.js";
 const input = z
   .object({
@@ -30,30 +30,10 @@ export function memberRouter(
   repository: MemberRepository | null,
 ) {
   const router = Router();
-  const context = async (
+  const context = (
     req: Parameters<AuthGuards["authenticate"]>[0],
     write = false,
-  ) => {
-    const id = z.uuid().parse(req.params.organizationId);
-    const auth = await (write
-      ? guards.mutation(req)
-      : guards.authenticate(req));
-    const tenant = await guards.available().tenant(auth.user.id, id);
-    if (
-      !can(tenant, "settings", "configure") ||
-      !canManageMembers(tenant.roleKey)
-    )
-      throw new ApiError(403, "PERMISSION_DENIED");
-    if (!repository) throw new ApiError(503, "DATABASE_NOT_CONFIGURED");
-    return {
-      actor: {
-        organizationId: id,
-        userId: auth.user.id,
-        sessionHash: auth.session.tokenHash,
-      },
-      repository,
-    };
-  };
+  ) => tenantContext(guards, req, repository, write, "settings", "configure");
   router.get("/organizations/:organizationId/members", async (req, res) => {
     const { actor, repository } = await context(req);
     res

@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
-import { can, canManageMembers, visibleTypes } from "@pom/shared";
+import { can, visibleTypes } from "@pom/shared";
 import { workflowInputSchema } from "@pom/document-core";
-import type { AuthGuards } from "../auth/auth.guards.js";
+import { tenantContext, type AuthGuards } from "../auth/auth.guards.js";
 import { ApiError } from "../auth/auth.service.js";
 import type { WorkflowRepository } from "./workflow.repository.js";
 const revision = z.object({ revision: z.number().int().positive() }).strict();
@@ -11,33 +11,19 @@ export function workflowRouter(
   repository: WorkflowRepository | null,
 ) {
   const router = Router();
-  const context = async (
+  const context = (
     req: Parameters<AuthGuards["authenticate"]>[0],
     write = false,
     configure = false,
-  ) => {
-    const id = z.uuid().parse(req.params.organizationId);
-    const auth = await (write
-      ? guards.mutation(req)
-      : guards.authenticate(req));
-    const tenant = await guards.available().tenant(auth.user.id, id);
-    if (
-      configure &&
-      (!can(tenant, "settings", "configure") ||
-        !canManageMembers(tenant.roleKey))
-    )
-      throw new ApiError(403, "PERMISSION_DENIED");
-    if (!repository) throw new ApiError(503, "DATABASE_NOT_CONFIGURED");
-    return {
-      actor: {
-        organizationId: id,
-        userId: auth.user.id,
-        sessionHash: auth.session.tokenHash,
-      },
-      tenant,
+  ) =>
+    tenantContext(
+      guards,
+      req,
       repository,
-    };
-  };
+      write,
+      configure ? "settings" : "",
+      "configure",
+    );
   router.get("/organizations/:organizationId/workflows", async (req, res) => {
     const { actor, repository } = await context(req, false, true);
     res

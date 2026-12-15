@@ -5,7 +5,7 @@ import {
   scryptSync,
 } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import type { createDatabase } from "./index.js";
@@ -45,6 +45,17 @@ const tables = [
   "payroll_periods",
 ] as const;
 type Dump = Record<string, Record<string, unknown>[]>;
+// POMBACK1 materializes JSON in memory. Reserve space before fetching rows.
+const defaultLimit = 128 * 1024 * 1024;
+export function archiveLimit(limit = defaultLimit) {
+  if (limit <= 0) throw new Error("Invalid backup size limit");
+  checkSize(limit, 512 * 1024 * 1024);
+  return limit + 1024 * 1024;
+}
+function checkSize(size: number, limit: number) {
+  if (!Number.isSafeInteger(size) || size < 0 || size > limit)
+    throw new Error("Backup size limit exceeded");
+}
 const magic = Buffer.from("POMBACK1");
 function secret(passphrase: string, salt: Buffer) {
   if (passphrase.length < 16)
@@ -67,7 +78,18 @@ export async function makeBackup(
   db: Database,
   legacyRoot: string,
   passphrase: string,
+  backupLimit = defaultLimit,
 ) {
+  archiveLimit(backupLimit);
+  let remaining =
+    backupLimit -
+    Buffer.byteLength(
+      JSON.stringify(Object.fromEntries(tables.map((t) => [t, []]))),
+    );
+  const reserve = (size: number) => {
+    checkSize(size, remaining);
+    remaining -= size;
+  };
   const dump: Dump = {};
   await db.transaction(
     async (tx) => {
@@ -86,6 +108,10 @@ export async function makeBackup(
         const row = pairs.length
           ? sql`to_jsonb(t) || jsonb_build_object(${sql.join(pairs, sql`,`)})`
           : sql`to_jsonb(t)`;
+        const size = await tx.execute(
+          sql`select coalesce(sum(octet_length((${row})::text)+1),0)::text as bytes from ${sql.identifier(name)} t`,
+        );
+        reserve(Number(size.rows[0].bytes));
         const result = await tx.execute(
           sql`select (${row})::text as row from ${sql.identifier(name)} t`,
         );
@@ -101,7 +127,12 @@ export async function makeBackup(
         const key = String(row.storage_key);
         if (!/^[0-9a-f-]{36}$/i.test(key))
           throw new Error("Invalid legacy file key");
-        const bytes = await readFile(join(legacyRoot, key));
+        const path = join(legacyRoot, key);
+        const info = await stat(path);
+        if (!info.isFile() || info.size !== row.size)
+          throw new Error("Legacy file size mismatch");
+        reserve(2 * info.size + 128);
+        const bytes = await readFile(path);
         if (bytes.length !== row.size)
           throw new Error("Legacy file size mismatch");
         dump.private_file_contents.push({
@@ -112,20 +143,21 @@ export async function makeBackup(
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
+  const json = JSON.stringify(dump);
+  checkSize(Buffer.byteLength(json), backupLimit);
   const salt = randomBytes(16),
     iv = randomBytes(12),
     cipher = createCipheriv("aes-256-gcm", secret(passphrase, salt), iv);
-  const bytes = Buffer.concat([
-    cipher.update(gzipSync(JSON.stringify(dump))),
-    cipher.final(),
-  ]);
+  const bytes = Buffer.concat([cipher.update(gzipSync(json)), cipher.final()]);
   return Buffer.concat([magic, salt, iv, cipher.getAuthTag(), bytes]);
 }
 export async function restoreBackup(
   db: Database,
   archive: Buffer,
   passphrase: string,
+  backupLimit = defaultLimit,
 ) {
+  checkSize(archive.length, archiveLimit(backupLimit));
   if (!archive.subarray(0, 8).equals(magic))
     throw new Error("Unknown backup format");
   const decipher = createDecipheriv(
@@ -137,6 +169,7 @@ export async function restoreBackup(
   const dump = JSON.parse(
     gunzipSync(
       Buffer.concat([decipher.update(archive.subarray(52)), decipher.final()]),
+      { maxOutputLength: backupLimit },
     ).toString(),
   ) as Dump;
   if (!("attendance_shifts" in dump) && !("payroll_periods" in dump)) {

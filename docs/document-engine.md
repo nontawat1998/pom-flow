@@ -1,6 +1,6 @@
 # Live draft document engine — 2026-11-09
 
-Historical verification record. For the current18-type business engine, local QA and pending0005–0007 migrations, see [current business implementation](current-business-implementation.md). Later local changes have not been applied to Neon.
+Historical checkpoint only. See [current implementation](current-business-implementation.md) and [schema verification](database.md) for current scope and how to verify a target.
 
 ## Implemented
 

@@ -1,3 +1,5 @@
+import { can, canManageMembers, type Action } from "@pom/shared";
+import { z } from "zod";
 import type { Request, RequestHandler } from "express";
 import type { AuthService } from "./auth.service.js";
 import { and, eq, gt } from "drizzle-orm";
@@ -89,4 +91,38 @@ export async function authorizeTx(
   if (!grant.length || !feature.length)
     throw new ApiError(403, "PERMISSION_DENIED");
   return membership;
+}
+
+// Requests without a fixed resource still require membership. The route must
+// check the document's actual type, or restrict access to personal records.
+export async function tenantContext<T>(
+  guards: AuthGuards,
+  req: Request,
+  repository: T | null,
+  write: boolean,
+  resource = "",
+  action: Action = "view",
+) {
+  const organizationId = z.uuid().parse(req.params.organizationId);
+  const auth = await (write ? guards.mutation(req) : guards.authenticate(req));
+  const tenant = await guards.available().tenant(auth.user.id, organizationId);
+  if (
+    (resource && !can(tenant, resource, action)) ||
+    (resource === "settings" && !canManageMembers(tenant.roleKey))
+  )
+    throw new ApiError(403, "PERMISSION_DENIED");
+  if (!repository) throw new ApiError(503, "DATABASE_NOT_CONFIGURED");
+  const actor = {
+    organizationId,
+    userId: auth.user.id,
+    sessionHash: auth.session.tokenHash,
+  };
+  return { tenant, actor, auth, repository };
+}
+
+export async function authorizeManagerTx(tx: Transaction, actor: Actor) {
+  const authority = await authorizeTx(tx, actor, "settings", "configure");
+  if (!canManageMembers(authority.roleKey))
+    throw new ApiError(403, "PERMISSION_DENIED");
+  return authority;
 }

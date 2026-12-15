@@ -1,4 +1,14 @@
-# Database foundation
+# Database version and verification
+
+The [Drizzle journal](../packages/db/migrations/meta/_journal.json) is the canonical ordered list of expected migrations. Each tag identifies its SQL file. Preserve the original bytes of applied migrations. [schema.ts](../packages/db/src/schema.ts) defines application models. The presence of a migration file says nothing about an environment's applied version.
+
+For an explicitly authorized target, `pnpm db:check` compares persisted timestamps and hashes against the journal and checks the full public table inventory. The command exits nonzero on failure. An unexpected schema needs investigation. This check does not compare every column, index or constraint. The API uses the same check for [readiness](deployment.md). Never run migration or restore as a readiness probe.
+
+The attendance and payroll migration adds `attendance_shifts` and `payroll_periods`. Sessions are excluded from encrypted backups. See [restore procedure](backup-restore.md).
+
+## Historical environment records
+
+The following counts describe only the dates indicated. See also [the 0005–0007 record](neon-migration-0005-0007.md).
 
 ## Development initialization — 2026-11-09
 

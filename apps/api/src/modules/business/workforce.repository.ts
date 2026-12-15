@@ -7,7 +7,6 @@ import {
   memberProfiles,
 } from "@pom/db";
 import {
-  canManageMembers,
   monthRange,
   payrollRules,
   payrollTotal,
@@ -17,7 +16,7 @@ import {
 } from "@pom/shared";
 import type { Database, Transaction } from "../../infrastructure/database.js";
 import {
-  authorizeTx,
+  authorizeManagerTx,
   authorizeMembershipTx,
   type Actor,
 } from "../auth/auth.guards.js";
@@ -35,11 +34,6 @@ const dto = (s: typeof shifts.$inferSelect) => ({
   start: s.start.toISOString(),
   end: s.end?.toISOString() ?? null,
 });
-async function manager(tx: Transaction, actor: Actor) {
-  const role = await authorizeTx(tx, actor, "settings", "configure");
-  if (!canManageMembers(role.roleKey))
-    throw new ApiError(403, "PERMISSION_DENIED");
-}
 async function lock(tx: Transaction, actor: Actor, id: string) {
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${actor.organizationId + ":" + id},0))`,
@@ -88,7 +82,7 @@ export function workforceRepository(db: Database) {
   return {
     people: (actor: Actor) =>
       db.transaction(async (tx) => {
-        await manager(tx, actor);
+        await authorizeManagerTx(tx, actor);
         const rows =
           await tx.execute(sql`select u.id, coalesce(nullif(trim(concat_ws(' ',p.first_name,p.last_name)),''),u.email) as name from ${users} u
       left join ${memberProfiles} p on p.user_id=u.id and p.organization_id=${actor.organizationId}
@@ -104,7 +98,7 @@ export function workforceRepository(db: Database) {
       db.transaction(
         async (tx) => {
           if (actor.userId === id) await authorizeMembershipTx(tx, actor);
-          else await manager(tx, actor);
+          else await authorizeManagerTx(tx, actor);
           return load(tx, actor, id, month);
         },
         { isolationLevel: "repeatable read" },
@@ -150,7 +144,7 @@ export function workforceRepository(db: Database) {
       close: boolean,
     ) =>
       db.transaction(async (tx) => {
-        await manager(tx, actor);
+        await authorizeManagerTx(tx, actor);
         await lock(tx, actor, id);
         const [member] = await tx
           .select({ id: members.userId })

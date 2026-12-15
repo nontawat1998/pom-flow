@@ -1163,6 +1163,32 @@ describe("business APIs with local PostgreSQL only", () => {
       }),
     );
   }, 120000);
+  it("rolls back both private file records when the final audit write fails", async () => {
+    const doc = await create("QTN");
+    const inventory = async () =>
+      (
+        await pg.query(
+          "select (select count(*) from private_files) as files,(select count(*) from private_file_contents) as contents",
+        )
+      ).rows;
+    const before = await inventory();
+    await pg.exec(
+      "alter table audit_logs add constraint qa_upload_failure check (action not like 'file.upload:%') not valid",
+    );
+    try {
+      const result = await post(owner, root + "/files", {
+        name: "rollback.txt",
+        mime: "text/plain",
+        kind: "attachment",
+        documentId: doc.id,
+        data: Buffer.from("rollback").toString("base64"),
+      });
+      expect(result.status).toBe(500);
+      expect(await inventory()).toEqual(before);
+    } finally {
+      await pg.exec("alter table audit_logs drop constraint qa_upload_failure");
+    }
+  });
   it("stores private attachments, checks content and access, and embeds a validated organization logo", async () => {
     const doc = await create("QTN"),
       file = data(
@@ -1414,10 +1440,16 @@ describe("business APIs with local PostgreSQL only", () => {
         await restored.exec(
           await readFile("packages/db/migrations/" + file, "utf8"),
         );
+      await expect(
+        makeBackup(db, ".qa/business-test-files", secret, 1024),
+      ).rejects.toThrow("size limit");
       const archive = await makeBackup(db, ".qa/business-test-files", secret);
       await expect(
         restoreBackup(target, archive, secret + "wrong"),
       ).rejects.toThrow();
+      await expect(
+        restoreBackup(target, archive, secret, archive.length),
+      ).rejects.toMatchObject({ code: "ERR_BUFFER_TOO_LARGE" });
       const damaged = Buffer.from(archive);
       damaged[damaged.length - 1] ^= 1;
       await expect(restoreBackup(target, damaged, secret)).rejects.toThrow();

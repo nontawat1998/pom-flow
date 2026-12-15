@@ -9,7 +9,7 @@ import {
   organizationDocumentSettingsSchema,
   money,
 } from "@pom/document-core";
-import type { AuthGuards } from "../auth/auth.guards.js";
+import { tenantContext, type AuthGuards } from "../auth/auth.guards.js";
 import { ApiError } from "../auth/auth.service.js";
 import {
   businessResources,
@@ -71,7 +71,7 @@ export function businessRouter(
   repository: BusinessRepository | null,
 ) {
   const router = Router();
-  const context = async (
+  const context = (
     req: Parameters<AuthGuards["authenticate"]>[0],
     resource: string,
     action:
@@ -82,27 +82,7 @@ export function businessRouter(
       | "configure"
       | "cancel" = "view",
     write = false,
-  ) => {
-    const id = z.uuid().parse(req.params.organizationId),
-      auth = await (write ? guards.mutation(req) : guards.authenticate(req)),
-      tenant = await guards.available().tenant(auth.user.id, id);
-    if (
-      (resource && !can(tenant, resource, action)) ||
-      (resource === "settings" && !canManageMembers(tenant.roleKey))
-    )
-      throw new ApiError(403, "PERMISSION_DENIED");
-    if (!repository) throw new ApiError(503, "DATABASE_NOT_CONFIGURED");
-    return {
-      tenant,
-      auth,
-      repository,
-      actor: {
-        organizationId: id,
-        userId: auth.user.id,
-        sessionHash: auth.session.tokenHash,
-      },
-    };
-  };
+  ) => tenantContext(guards, req, repository, write, resource, action);
   router.use("/organizations/:organizationId", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();

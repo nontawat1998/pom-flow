@@ -13,14 +13,14 @@ Commands below are for explicit database operations. db:check and db:migrate wer
 ```powershell
 cd D:\pom-flow
 $env:Path = "D:\pom-flow\.tools\node_modules\.bin;$env:Path"
-pnpm.cmd db:check    # read-only SELECT 1 and schema-presence checks
+pnpm.cmd db:check    # read-only journal and table inventory checks
 pnpm.cmd db:migrate  # writes the reviewed migrations to DIRECT_DATABASE_URL
 pnpm.cmd db:check
 pnpm.cmd dev
 ```
 
-After schema initialization open /account/ to register, create an organization and test switching. Then select the live workspace. The Document Engine is not implemented; no live document metrics are returned. No Neon Auth, R2 or email service is required for this local session milestone.
+After initialization, sign in at /account/ with an account that has an active membership. Only configured platform owners can provision organizations. An account with a single available organization enters it on sign-in.
 
-DATABASE_URL is backend-only and must never use NEXT_PUBLIC_. DIRECT_DATABASE_URL must point to the intended development branch. Neither command automatically runs on API startup. The API health endpoint reports configuration only; it does not prove database readiness.
+Keep DATABASE_URL backend-only. Check [expected and applied versions](database.md) before enabling traffic. The API never executes migrations on startup. See [health endpoints](deployment.md).
 
 [Neon pooling and direct endpoints](https://neon.com/docs/connect/connection-pooling), [Neon transactional driver](https://neon.com/docs/serverless/serverless-driver).

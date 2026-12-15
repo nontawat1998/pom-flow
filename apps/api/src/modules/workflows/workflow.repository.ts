@@ -27,7 +27,11 @@ import {
   type DocumentStatus,
 } from "@pom/document-core";
 import type { Database, Transaction } from "../../infrastructure/database.js";
-import { authorizeTx, type Actor } from "../auth/auth.guards.js";
+import {
+  authorizeTx,
+  authorizeManagerTx,
+  type Actor,
+} from "../auth/auth.guards.js";
 import { ApiError } from "../auth/auth.service.js";
 export interface Decision {
   action: "approve" | "reject" | "return";
@@ -105,9 +109,7 @@ export function createWorkflowRepository(
     },
     async save(actor: Actor, input: WorkflowInput) {
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
-        if (!canManageMembers(authority.roleKey))
-          throw new ApiError(403, "PERMISSION_DENIED");
+        await authorizeManagerTx(tx, actor);
         for (const step of input.steps) {
           if (step.roleId) {
             const role = await tx
@@ -294,16 +296,14 @@ export function createWorkflowRepository(
             step: stage[0],
           })
           .returning();
-        await tx
-          .insert(approvalNotifications)
-          .values(
-            [...recipients].map((userId) => ({
-              userId,
-              organizationId: actor.organizationId,
-              documentId: id,
-              event: "assigned",
-            })),
-          );
+        await tx.insert(approvalNotifications).values(
+          [...recipients].map((userId) => ({
+            userId,
+            organizationId: actor.organizationId,
+            documentId: id,
+            event: "assigned",
+          })),
+        );
         const creatorSignature = signaturesEnabled
           ? (
               await tx
@@ -474,26 +474,22 @@ export function createWorkflowRepository(
             ),
           );
           if (recipients.length)
-            await tx
-              .insert(approvalNotifications)
-              .values(
-                recipients.map((person) => ({
-                  userId: person.userId,
-                  documentId: id,
-                  organizationId: actor.organizationId,
-                  event: "assigned",
-                })),
-              );
+            await tx.insert(approvalNotifications).values(
+              recipients.map((person) => ({
+                userId: person.userId,
+                documentId: id,
+                organizationId: actor.organizationId,
+                event: "assigned",
+              })),
+            );
         }
         if (final || input.action !== "approve")
-          await tx
-            .insert(approvalNotifications)
-            .values({
-              userId: doc.createdBy,
-              organizationId: actor.organizationId,
-              documentId: id,
-              event: input.action,
-            });
+          await tx.insert(approvalNotifications).values({
+            userId: doc.createdBy,
+            organizationId: actor.organizationId,
+            documentId: id,
+            event: input.action,
+          });
         if (final && ["GRN", "DN"].includes(doc.type)) {
           await tx.execute(sql`insert into stock_movements (organization_id,document_id,item_id,product_id,unit,quantity)
             select i.organization_id,i.document_id,i.id,i.product_id,i.unit, i.quantity * ${doc.type === "GRN" ? 1 : -1}::int

@@ -2,13 +2,11 @@
 
 Smart Documents. Seamless Workflow. — Pomeranian Labs
 
-The default workspace now uses real authenticated organization data. There is no demo-data fallback. Empty organizations show zero KPIs and empty tables/charts. Users sign in and select/create an organization at `/account/`.
+The default workspace now uses real authenticated organization data. There is no demo-data fallback. Empty organizations show zero KPIs and empty tables/charts. Users sign in at `/account/`. A single membership opens automatically. Only configured platform owners provision organizations.
 
-## Development schema status
+## Database and operations
 
-The [migration journal](packages/db/migrations/meta/_journal.json) defines the expected history through 0011 (attendance and payroll). Applied state is environment-specific. See [runtime checks and limits](docs/deployment.md) and [restore rehearsal](docs/backup-restore.md). The record below is historical.
-
-Migrations `0005_handy_silver_samurai.sql`, `0006_old_clea.sql` and `0007_groovy_queen_noir.sql` were applied to the explicitly authorized Neon development database on2026-11-10. Migration history0000–0007 matches local checksums;23 public tables are present and legacy account/member/document values checked before/after were preserved. See [migration verification](docs/neon-migration-0005-0007.md) and [current business implementation](docs/current-business-implementation.md).
+The [Drizzle journal](packages/db/migrations/meta/_journal.json) defines the expected history through 0011, including attendance and payroll. Check applied state separately for each authorized environment using the [database guide](docs/database.md). See [runtime checks](docs/deployment.md), [backup and restore](docs/backup-restore.md) and [navigation](docs/architecture.md).
 
 ## Run locally
 
@@ -42,7 +40,7 @@ Session cookies, Argon2id, CSRF, login rate limiting, organization creation/swit
 
 Draft editing with revision checks, sequential versioned approvals, assigned approval inbox, history, cancellation, and authenticated A4 PDF export in three languages are implemented. Owner/Admin can provision members without email, assign business roles and require first-login password changes. See [workflows](docs/workflows.md) and [permissions](docs/permissions.md).
 
-Migrations 0000–0004 are applied to the explicitly authorized development database (16 public tables). Unit/API tests and real Neon/browser verification are documented in [document engine](docs/document-engine.md). QA data was created only in separate QA organizations with explicit authorization.
+Attendance supports personal shifts. Managers can calculate and confirm monthly payroll with monthly, daily or hourly rates, overtime and deductions.
 
 ## Business operations and limits
 

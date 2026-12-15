@@ -27,10 +27,8 @@ import {
   EmptyDescription,
   EmptyMedia,
 } from "@/components/ui/empty";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { uxMessages } from "@/i18n/ux-messages";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { ChartContainer } from "@/components/ui/chart";
 import { AppSidebar } from "@/components/ui/app-sidebar";
 import { MasterDataPanel } from "@/features/business/master-data-panel";
 import { WorkforcePanel } from "@/features/business/workforce-panel";
@@ -50,15 +48,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  ComposedChart,
-  Bar,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from "recharts";
+import { DashboardCharts } from "./dashboard-charts";
+import { useDashboardRoute } from "./use-dashboard-route";
 import {
   LogOut,
   Home,
@@ -124,11 +115,6 @@ const money = (value: string, locale: Locale) =>
     currencyDisplay: "narrowSymbol",
     minimumFractionDigits: 2,
   }).format(Number(value));
-const compactTick = (value: number) =>
-  new Intl.NumberFormat("en", {
-    notation: Math.abs(value) >= 1000 ? "compact" : "standard",
-    maximumFractionDigits: Math.abs(value) >= 1000 ? 1 : 2,
-  }).format(value);
 export function DashboardApp({
   initialPage = "dashboard",
 }: { initialPage?: "dashboard" | "settings" } = {}) {
@@ -151,9 +137,10 @@ function AppShell({ initialPage }: { initialPage: string }) {
   const ux = uxMessages[locale];
   const [switchingOrganization, setSwitchingOrganization] = useState(false);
   const [organizationError, setOrganizationError] = useState("");
-  const [page, setPage] = useState<string>(initialPage);
+  const { page, setPage, selectedId, setSelectedId } =
+    useDashboardRoute(initialPage);
   const [drawer, setDrawer] = useState(false);
-  const [groups, setGroups] = useState<string[]>([]);
+  const [groups, setGroups] = useState<Record<string, boolean>>({});
   const [period, setPeriod] = useState("thisMonth");
   const [search, setSearch] = useState("");
   const [pageIndex, setPageIndex] = useState(1);
@@ -161,9 +148,7 @@ function AppShell({ initialPage }: { initialPage: string }) {
   const [seed, setSeed] = useState<DocumentInput | undefined>();
   const [editing, setEditing] = useState<DocumentDetail | undefined>();
   const [formType, setFormType] = useState<DocumentInput["type"] | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [typeSearch, setTypeSearch] = useState("");
-  const [chartMode, setChartMode] = useState("volume");
   const session = useQuery({
     queryKey: ["session"],
     queryFn: getSession,
@@ -189,6 +174,12 @@ function AppShell({ initialPage }: { initialPage: string }) {
   const creatable = visibleTypes(access, "create").filter((type) =>
     supported(type.code),
   );
+  const allowed =
+    page === "workforce" ||
+    (page === "settings"
+      ? canManageMembers(organization?.roleKey) &&
+        can(access, "settings", "configure")
+      : can(access, page));
   const range = dateRange(period);
   const filter = new URLSearchParams({
     ...range,
@@ -206,6 +197,7 @@ function AppShell({ initialPage }: { initialPage: string }) {
       ),
     enabled:
       !!organizationId &&
+      allowed &&
       !["settings", "approvals", "master", "payments", "workforce"].includes(
         page,
       ),
@@ -261,10 +253,27 @@ function AppShell({ initialPage }: { initialPage: string }) {
           ?.focus();
       }
     };
+    const restore = () => {
+      setGroups({});
+      setPageIndex(1);
+      setSearch("");
+      setDrawer(false);
+      setCreate(false);
+      setEditing(undefined);
+      setSeed(undefined);
+      setFormType(null);
+    };
+    window.addEventListener("popstate", restore);
+    window.addEventListener("hashchange", restore);
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("hashchange", restore);
+      window.removeEventListener("keydown", handler);
+    };
   }, []);
   const navigate = (next: string) => {
+    setGroups({});
     setPage(next);
     setPageIndex(1);
     setSearch("");
@@ -305,7 +314,6 @@ function AppShell({ initialPage }: { initialPage: string }) {
         body: {},
         csrf: session.data.csrfToken,
       });
-      setSelectedId(null);
       setCreate(false);
       setEditing(undefined);
       setSeed(undefined);
@@ -347,44 +355,6 @@ function AppShell({ initialPage }: { initialPage: string }) {
       client.invalidateQueries({ queryKey: ["approvals", organizationId] }),
     ]);
   }
-  const chartData = Array.from({ length: 12 }, (_, index) => {
-    const month =
-      range.from.slice(0, 4) + "-" + String(index + 1).padStart(2, "0");
-    const record = summary.data?.months.find((row) => row.month === month);
-    return {
-      label: new Intl.DateTimeFormat(locale, {
-        month: "short",
-        timeZone: "Asia/Bangkok",
-      }).format(new Date(`${month}-01T00:00:00Z`)),
-      count: record?.count ?? 0,
-      amount: Number(record?.amount ?? 0),
-    };
-  });
-  const distributions =
-    summary.data?.distribution.map((row) => ({
-      label: documentLabels[locale][row.type as DocumentCode],
-      count: row.count,
-    })) ?? [];
-  const distributionColors = [
-    "var(--primary)",
-    "var(--info)",
-    "#60a5fa",
-    "#f59e0b",
-    "#22c55e",
-    "#ec4899",
-  ];
-  const gradient = distributions
-    .map((row, index) => {
-      const start =
-        (distributions
-          .slice(0, index)
-          .reduce((sum, item) => sum + item.count, 0) /
-          (summary.data?.total || 1)) *
-        100;
-      const stop = start + (row.count / (summary.data?.total || 1)) * 100;
-      return `${distributionColors[index % distributionColors.length]} ${start}% ${stop}%`;
-    })
-    .join(",");
   async function logout() {
     try {
       await apiRequest("/auth/logout", {
@@ -452,6 +422,8 @@ function AppShell({ initialPage }: { initialPage: string }) {
                 const types = permitted.filter(
                   (type) => type.category === category,
                 );
+                const expanded =
+                  groups[category] ?? types.some((type) => type.code === page);
                 const Icon = [FileText, ShoppingBasket, Coins, Layers][index];
                 return (
                   types.length > 0 && (
@@ -459,20 +431,19 @@ function AppShell({ initialPage }: { initialPage: string }) {
                       <Button
                         variant="ghost"
                         className="nav-item justify-start text-left"
-                        aria-expanded={groups.includes(category)}
+                        aria-expanded={expanded}
                         onClick={() =>
-                          setGroups((old) =>
-                            old.includes(category)
-                              ? old.filter((g) => g !== category)
-                              : [...old, category],
-                          )
+                          setGroups((old) => ({
+                            ...old,
+                            [category]: !expanded,
+                          }))
                         }
                       >
                         <Icon size={21} />
                         <span>{t(category)}</span>
                         <ChevronDown size={16} />
                       </Button>
-                      {groups.includes(category) && (
+                      {expanded && (
                         <div className="submenu">
                           {types.map((type) =>
                             nav(
@@ -663,11 +634,17 @@ function AppShell({ initialPage }: { initialPage: string }) {
                   <p>{b.setupHint}</p>
                 </div>
                 <div className="business-inline-actions">
-                  <Button variant="outline" onClick={() => setPage("settings")}>
+                  <Button
+                    variant="outline"
+                    onClick={() => navigate("settings")}
+                  >
                     {b.setupOrganization}
                   </Button>
                   {can(access, "master") && (
-                    <Button variant="outline" onClick={() => setPage("master")}>
+                    <Button
+                      variant="outline"
+                      onClick={() => navigate("master")}
+                    >
                       {b.setupMaster}
                     </Button>
                   )}
@@ -762,7 +739,7 @@ function AppShell({ initialPage }: { initialPage: string }) {
                 {d.account}
               </Link>
             </Card>
-          ) : page === "dashboard" && !can(access, "dashboard") ? (
+          ) : !allowed ? (
             <Card className="card empty">{d.noPermission}</Card>
           ) : page === "dashboard" ? (
             summary.isPending ? (
@@ -822,151 +799,12 @@ function AppShell({ initialPage }: { initialPage: string }) {
                     </article>
                   ))}
                 </section>
-                <div className="analytics-grid">
-                  <Card className="card monthly-card">
-                    <div className="section-heading">
-                      <h2>{t("monthly")}</h2>
-                      <ToggleGroup
-                        type="single"
-                        value={chartMode}
-                        onValueChange={(value) => {
-                          if (value) setChartMode(value);
-                        }}
-                        variant="outline"
-                        aria-label={t("monthly")}
-                        className="chart-mode"
-                      >
-                        {(["volume", "value"] as const).map((mode) => (
-                          <ToggleGroupItem
-                            key={mode}
-                            value={mode}
-                            className="min-h-11 px-4"
-                          >
-                            {t(mode)}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    </div>
-                    {summary.data?.total ? (
-                      <div className="chart-container">
-                        <ChartContainer
-                          config={{
-                            count: {
-                              label: t("volume"),
-                              color: "var(--chart-purple)",
-                            },
-                            amount: {
-                              label: t("value"),
-                              color: "var(--chart-purple)",
-                            },
-                          }}
-                          className="h-full w-full aspect-auto"
-                        >
-                          <ComposedChart
-                            data={chartData}
-                            margin={{ top: 15, right: 8, left: 0, bottom: 0 }}
-                          >
-                            <CartesianGrid
-                              stroke="var(--border)"
-                              vertical={false}
-                            />
-                            <XAxis
-                              dataKey="label"
-                              tickLine={false}
-                              axisLine={false}
-                              tick={{ fontSize: 12 }}
-                            />
-                            <YAxis
-                              width={56}
-                              tickFormatter={compactTick}
-                              tickLine={false}
-                              axisLine={false}
-                              tick={{ fontSize: 12 }}
-                            />
-                            <Tooltip
-                              formatter={(value) =>
-                                chartMode === "value"
-                                  ? money(String(value), locale)
-                                  : new Intl.NumberFormat(locale).format(
-                                      Number(value),
-                                    )
-                              }
-                            />
-                            <Bar
-                              dataKey={
-                                chartMode === "value" ? "amount" : "count"
-                              }
-                              fill="var(--lavender)"
-                              radius={[5, 5, 0, 0]}
-                              isAnimationActive={false}
-                            />
-                            <Line
-                              dataKey={
-                                chartMode === "value" ? "amount" : "count"
-                              }
-                              stroke="var(--primary)"
-                              type="monotone"
-                              isAnimationActive={false}
-                            />
-                          </ComposedChart>
-                        </ChartContainer>
-                      </div>
-                    ) : (
-                      <div className="empty chart-empty">{d.noData}</div>
-                    )}
-                  </Card>
-                  <Card className="card distribution-card">
-                    <div className="section-heading">
-                      <h2>
-                        {t("distribution")} <small>({t("byCount")})</small>
-                      </h2>
-                    </div>
-                    {distributions.length ? (
-                      <div className="distribution-body">
-                        <div
-                          className="donut"
-                          style={{ background: `conic-gradient(${gradient})` }}
-                          role="img"
-                          aria-label={distributions
-                            .map((row) => `${row.label}: ${row.count}`)
-                            .join(", ")}
-                        >
-                          <div className="donut-hole">
-                            <span>{t("total")}</span>
-                            <strong>{summary.data?.total}</strong>
-                            <span>{t("items")}</span>
-                          </div>
-                        </div>
-                        <ul className="legend">
-                          {distributions.map((row, index) => (
-                            <li key={row.label}>
-                              <span
-                                className="legend-dot"
-                                style={{
-                                  background:
-                                    distributionColors[
-                                      index % distributionColors.length
-                                    ],
-                                }}
-                              />
-                              <span>{row.label}</span>
-                              <strong>
-                                {new Intl.NumberFormat(locale, {
-                                  style: "percent",
-                                  maximumFractionDigits: 1,
-                                }).format(
-                                  row.count / (summary.data?.total || 1),
-                                )}
-                              </strong>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : (
-                      <div className="empty chart-empty">{d.noData}</div>
-                    )}
-                  </Card>
-                </div>
+                <DashboardCharts
+                  summary={summary.data}
+                  locale={locale}
+                  from={range.from}
+                  money={money}
+                />
                 <div className="records-grid">
                   <Card className="card recent-card">
                     <div className="section-heading">

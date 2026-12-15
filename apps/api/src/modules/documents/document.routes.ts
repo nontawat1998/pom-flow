@@ -2,21 +2,16 @@ import type { BusinessRepository } from "../business/business.repository.js";
 import { createDocumentPdf } from "./document.pdf.js";
 import { canManageMembers } from "@pom/shared";
 import { approvalStage } from "@pom/document-core";
-import { Router, type Request, type RequestHandler } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { can, visibleTypes } from "@pom/shared";
 import {
   documentInputSchema,
   supportedDocumentCodes,
 } from "@pom/document-core";
-import { ApiError, type AuthService } from "../auth/auth.service.js";
+import { ApiError } from "../auth/auth.service.js";
 import type { DocumentRepository } from "./document.repository.js";
-interface Guards {
-  authenticate: (req: Request) => ReturnType<AuthService["authenticate"]>;
-  mutation: (req: Request) => ReturnType<AuthService["authenticate"]>;
-  origin: RequestHandler;
-  available: () => AuthService;
-}
+import { tenantContext, type AuthGuards } from "../auth/auth.guards.js";
 const filters = z
   .object({
     from: z.iso.date().default(
@@ -51,7 +46,7 @@ const filters = z
   })
   .refine((v) => v.from <= v.to, { message: "Invalid date range" });
 export function documentRouter(
-  guards: Guards,
+  guards: AuthGuards,
   repository: DocumentRepository | null,
   business: BusinessRepository | null = null,
 ) {
@@ -60,15 +55,8 @@ export function documentRouter(
     res.set("Cache-Control", "no-store");
     next();
   });
-  const context = async (req: Request, write = false) => {
-    const id = z.uuid().parse(req.params.organizationId);
-    const auth = await (write
-      ? guards.mutation(req)
-      : guards.authenticate(req));
-    const tenant = await guards.available().tenant(auth.user.id, id);
-    if (!repository) throw new ApiError(503, "DATABASE_NOT_CONFIGURED");
-    return { auth, tenant, repository };
-  };
+  const context = (req: Request, write = false) =>
+    tenantContext(guards, req, repository, write);
   router.get("/organizations/:organizationId/documents", async (req, res) => {
     const { tenant, repository } = await context(req);
     const filter = filters.parse(req.query);

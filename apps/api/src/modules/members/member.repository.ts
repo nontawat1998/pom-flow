@@ -11,11 +11,11 @@ import {
   workflowVersions,
   rolePermissions,
 } from "@pom/db";
-import { canManageMembers, type RoleKey } from "@pom/shared";
+import { type RoleKey } from "@pom/shared";
 import { issuerProfileSchema, type IssuerProfile } from "@pom/document-core";
 import { randomUUID } from "node:crypto";
 import type { Database, Transaction } from "../../infrastructure/database.js";
-import { authorizeTx, type Actor } from "../auth/auth.guards.js";
+import { authorizeManagerTx, type Actor } from "../auth/auth.guards.js";
 import { ApiError, hashPassword } from "../auth/auth.service.js";
 export interface MemberInput {
   email: string;
@@ -70,9 +70,7 @@ export function createMemberRepository(
     },
     async saveProfile(actor: Actor, profile: IssuerProfile) {
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
-        if (!canManageMembers(authority.roleKey))
-          throw new ApiError(403, "PERMISSION_DENIED");
+        await authorizeManagerTx(tx, actor);
         await tx
           .update(organizations)
           .set({ profile })
@@ -87,8 +85,8 @@ export function createMemberRepository(
     },
     async remove(actor: Actor, userId: string) {
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
-        if (!canManageMembers(authority.roleKey) || actor.userId === userId)
+        const authority = await authorizeManagerTx(tx, actor);
+        if (actor.userId === userId)
           throw new ApiError(403, "PERMISSION_DENIED");
         const member = (
           await tx
@@ -203,9 +201,7 @@ export function createMemberRepository(
     ) {
       if (!namesEnabled) throw new ApiError(503, "MEMBER_NAMES_NOT_READY");
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
-        if (!canManageMembers(authority.roleKey))
-          throw new ApiError(403, "PERMISSION_DENIED");
+        const authority = await authorizeManagerTx(tx, actor);
         const [target] = await tx
           .select({ role: roles.systemKey })
           .from(members)
@@ -244,13 +240,11 @@ export function createMemberRepository(
               eq(memberSignatures.userId, userId),
             ),
           );
-        await tx
-          .insert(auditLogs)
-          .values({
-            organizationId: actor.organizationId,
-            actorId: actor.userId,
-            action: `member.name:${userId}`,
-          });
+        await tx.insert(auditLogs).values({
+          organizationId: actor.organizationId,
+          actorId: actor.userId,
+          action: `member.name:${userId}`,
+        });
       });
     },
     async create(actor: Actor, input: MemberInput) {
@@ -260,11 +254,8 @@ export function createMemberRepository(
         ? null
         : await hashPassword(input.password!);
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
-        if (
-          !canManageMembers(authority.roleKey) ||
-          (input.roleKey === "admin" && authority.roleKey !== "owner")
-        )
+        const authority = await authorizeManagerTx(tx, actor);
+        if (input.roleKey === "admin" && authority.roleKey !== "owner")
           throw new ApiError(403, "PERMISSION_DENIED");
         const role = (
           await tx
@@ -321,14 +312,12 @@ export function createMemberRepository(
           .returning();
         if (!member.length) throw new ApiError(409, "MEMBER_EXISTS");
         if (namesEnabled && input.firstName && input.lastName)
-          await tx
-            .insert(memberProfiles)
-            .values({
-              organizationId: actor.organizationId,
-              userId: user!.id,
-              firstName: input.firstName,
-              lastName: input.lastName,
-            });
+          await tx.insert(memberProfiles).values({
+            organizationId: actor.organizationId,
+            userId: user!.id,
+            firstName: input.firstName,
+            lastName: input.lastName,
+          });
         await tx.insert(auditLogs).values({
           organizationId: actor.organizationId,
           actorId: actor.userId,
@@ -347,9 +336,8 @@ export function createMemberRepository(
       roleKey: Exclude<RoleKey, "owner">,
     ) {
       return db.transaction(async (tx) => {
-        const authority = await authorizeTx(tx, actor, "settings", "configure");
+        const authority = await authorizeManagerTx(tx, actor);
         if (
-          !canManageMembers(authority.roleKey) ||
           targetUserId === actor.userId ||
           (roleKey === "admin" && authority.roleKey !== "owner")
         )

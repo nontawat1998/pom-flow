@@ -1,6 +1,6 @@
 # Migration readiness and remaining gaps — 2026-11-09
 
-Historical gap review. The selected nine business areas were subsequently implemented locally; see [current implementation](current-business-implementation.md). Pending migrations are now0005–0007. This document describes the earlier baseline, not the current feature inventory; no later Neon application is implied.
+Historical checkpoint only. See [current implementation](current-business-implementation.md) and [schema verification](database.md) for current scope and how to verify a target.
 
 Read-only review of current code, schema, and the two supplied requirements documents. Requirements documents are reference material; current user instructions take precedence, especially direct member provisioning without email. This review does not authorize implementation of every original requirement, database access, or migration execution.
 
