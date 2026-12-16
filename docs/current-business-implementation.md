@@ -2,6 +2,8 @@
 
 See [architecture](architecture.md) and [schema verification](database.md) for runtime boundaries and version checks.
 
+The [operations guide](operations-guide-th.md) covers the P5 request review and payroll workflow, multi-warehouse inventory, Excel XML imports and financial reports. The dashboard shows shortcuts according to the current organization's enabled permissions.
+
 ## Delivered scope
 
 | Area | Behavior |

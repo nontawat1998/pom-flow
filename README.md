@@ -51,6 +51,8 @@ Attendance supports personal shifts. Managers can calculate and confirm monthly 
 
 ### P5 operations
 
+See the [Thai operations guide](docs/operations-guide-th.md) for document settlement, warehouse reconciliation, imports and payroll closing.
+
 Apply migration 0012 on an authorized target before using this version. Readiness checks require the two new tables. The migration leaves existing documents and closed statements unchanged.
 
 - Workforce uses Bangkok dates. Set a same-day shift start and paid minutes in each monthly schedule to track lateness and early departure. These indicators do not add a second deduction. A full day of approved leave with no work credits scheduled monthly or daily employees. Hourly employees earn for worked time. Holidays use off-day rates. By default overtime follows actual attendance. The optional approval cap limits daily overtime and off-day minutes to approved requests. Resolve pending requests before closing payroll. Employees can withdraw their pending requests, and a different manager must review them. Closed months have downloadable payslips.

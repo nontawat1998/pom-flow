@@ -247,7 +247,12 @@ export function OperationsPanel({
         <p>{b.empty}</p>
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+            role="region"
+            aria-label={t[kind]}
+            tabIndex={0}
+          >
             <table className="w-full text-sm">
               <thead>
                 <tr>

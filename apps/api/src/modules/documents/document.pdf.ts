@@ -152,6 +152,22 @@ export function assetRoot() {
   }
   throw new Error("PDF_ASSETS_NOT_FOUND");
 }
+const font = (text: string) =>
+  /[\u0e00-\u0e7f]/u.test(text)
+    ? "thai"
+    : /[\u2e80-\u9fff\uf900-\uffff]/u.test(text)
+      ? "cjk"
+      : "latin";
+export const pdfTextRuns = (text: string) => {
+  const list: { text: string; font: string }[] = [];
+  for (const character of text) {
+    const name = font(character);
+    const previous = list.at(-1);
+    if (previous?.font === name) previous.text += character;
+    else list.push({ text: character, font: name });
+  }
+  return list;
+};
 export async function createDocumentPdf(
   source: PdfSource,
   organizationName: string,
@@ -185,24 +201,8 @@ export async function createDocumentPdf(
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
   });
-  const font = (text: string) =>
-    /[\u0e00-\u0e7f]/u.test(text)
-      ? "thai"
-      : /[\u2e80-\u9fff\uf900-\uffff]/u.test(text)
-        ? "cjk"
-        : "latin";
-  const runs = (text: string) => {
-    const list: { text: string; font: string }[] = [];
-    for (const character of text) {
-      const name = font(character);
-      const previous = list.at(-1);
-      if (previous?.font === name) previous.text += character;
-      else list.push({ text: character, font: name });
-    }
-    return list;
-  };
   const measure = (text: string, size: number) =>
-    runs(text).reduce(
+    pdfTextRuns(text).reduce(
       (width, run) =>
         width + doc.font(run.font).fontSize(size).widthOfString(run.text),
       0,
@@ -254,7 +254,7 @@ export async function createDocumentPdf(
         : align === "center"
           ? Math.max(0, (width - measure(text, size)) / 2)
           : 0);
-    for (const run of runs(text)) {
+    for (const run of pdfTextRuns(text)) {
       doc
         .font(run.font)
         .fontSize(size)

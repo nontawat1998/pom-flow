@@ -228,7 +228,8 @@ export function WorkforcePanel({
                     currency(v.statement.absence) +
                       " · " +
                       v.statement.missing +
-                      " min",
+                      " " +
+                      t.minutes,
                   ],
                   [t.deductions, currency(v.rules.deductions)],
                   [t.net, currency(v.statement.net)],

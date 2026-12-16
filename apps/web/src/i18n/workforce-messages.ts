@@ -1,5 +1,6 @@
 export const workforceMessages = {
   th: {
+    minutes: "นาที",
     title: "เวลาเข้างานและเงินเดือน",
     desc: "ลงเวลาเข้า–ออกงานและตรวจยอดค่าจ้างรายเดือน",
     attendance: "บันทึกเวลางาน",
@@ -49,6 +50,7 @@ export const workforceMessages = {
     noRules: "เลือกงวดและสมาชิกเพื่อดูรายละเอียด",
   },
   en: {
+    minutes: "min",
     title: "Attendance & payroll",
     desc: "Record attendance and review monthly earnings",
     attendance: "Attendance",
@@ -98,6 +100,7 @@ export const workforceMessages = {
     noRules: "Select a month and employee",
   },
   "zh-CN": {
+    minutes: "分钟",
     title: "考勤与工资",
     desc: "记录上下班并查看月度工资",
     attendance: "出勤记录",

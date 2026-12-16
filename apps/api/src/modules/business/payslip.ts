@@ -1,6 +1,6 @@
 import PDFDocument from "pdfkit";
 import { join } from "node:path";
-import { assetRoot } from "../documents/document.pdf.js";
+import { assetRoot, pdfTextRuns } from "../documents/document.pdf.js";
 import type { Locale, PayrollStatement, PayrollRules } from "@pom/shared";
 
 const labels = {
@@ -48,18 +48,21 @@ export function payslip(
     doc.on("error", reject);
   });
   const fonts = join(assetRoot(), "fonts");
-  for (const name of ["Latin", "Thai", "SC"])
-    doc.registerFont(name, join(fonts, "NotoSans" + name + ".ttf"));
+  doc.registerFont("latin", join(fonts, "NotoSansLatin.ttf"));
+  doc.registerFont("thai", join(fonts, "NotoSansThai.ttf"));
+  doc.registerFont("cjk", join(fonts, "NotoSansSC.ttf"));
   function text(value: string, y: number, size: number) {
-    const font = /[\u0e00-\u0e7f]/.test(value)
-      ? "Thai"
-      : /[\u3400-\u9fff]/.test(value)
-        ? "SC"
-        : "Latin";
-    doc
-      .font(font)
-      .fontSize(size)
-      .text(value, 48, y, { width: 495, height: 43, ellipsis: true });
+    const runs = pdfTextRuns(value);
+    doc.x = 48;
+    doc.y = y;
+    runs.forEach((run, i) => {
+      doc.font(run.font).fontSize(size).text(run.text, {
+        width: 495,
+        height: 43,
+        ellipsis: true,
+        continued: i < runs.length - 1,
+      });
+    });
   }
   const [title, ...fields] = labels[locale];
   doc.fillColor("#5643bc");
@@ -84,7 +87,7 @@ export function payslip(
         .fillColor("#44329c");
     text(field, y, 13);
     doc
-      .font("Latin")
+      .font("latin")
       .fontSize(13)
       .text((amounts[i] / 100).toFixed(2) + " THB", 250, y, {
         width: 290,

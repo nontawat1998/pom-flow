@@ -4,7 +4,7 @@ The [Drizzle journal](../packages/db/migrations/meta/_journal.json) is the canon
 
 For an explicitly authorized target, `pnpm db:check` compares persisted timestamps and hashes against the journal and checks the full public table inventory. The command exits nonzero on failure. An unexpected schema needs investigation. This check does not compare every column, index or constraint. The API uses the same check for [readiness](deployment.md). Never run migration or restore as a readiness probe.
 
-The attendance and payroll migration adds `attendance_shifts` and `payroll_periods`. Sessions are excluded from encrypted backups. See [restore procedure](backup-restore.md).
+Migration `0011` adds `attendance_shifts` and `payroll_periods`. Migration `0012_p5_operations` adds `work_events` for personal requests and organization holidays, and `warehouses` for organization-specific thresholds. Inventory is calculated from movements and the warehouse on the source document. Both new tables are included in encrypted backups. Sessions are excluded. See [restore procedure](backup-restore.md).
 
 ## Historical environment records
 
