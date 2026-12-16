@@ -1,6 +1,7 @@
 import { and, eq, isNull, ilike, sql, desc, inArray } from "drizzle-orm";
 import { resolve } from "node:path";
 import {
+  warehouses,
   parties,
   catalogItems,
   organizationDocumentSettings,
@@ -55,6 +56,55 @@ export function createBusinessRepository(
 ) {
   return {
     workforce: workforceRepository(db),
+    warehouses: (org: string) =>
+      db
+        .select({ name: warehouses.name, minimum: warehouses.minimum })
+        .from(warehouses)
+        .where(eq(warehouses.organizationId, org))
+        .orderBy(warehouses.name),
+    warehouse: (actor: Actor, input: { name: string; minimum: string }) =>
+      db.transaction(async (tx) => {
+        await authorizeManagerTx(tx, actor);
+        const [row] = await tx
+          .insert(warehouses)
+          .values({ ...input, organizationId: actor.organizationId })
+          .onConflictDoUpdate({
+            target: [warehouses.organizationId, warehouses.name],
+            set: { minimum: input.minimum },
+          })
+          .returning();
+        await audit(tx, actor, "stock.warehouse:" + input.name);
+        return row;
+      }),
+    importMaster: (
+      actor: Actor,
+      batch:
+        | { kind: "parties"; rows: z.infer<typeof businessPartySchema>[] }
+        | { kind: "catalog"; rows: z.infer<typeof catalogItemSchema>[] },
+    ) =>
+      db.transaction(async (tx) => {
+        await authorizeTx(tx, actor, "master", "create");
+        const organizationId = actor.organizationId;
+        if (batch.kind === "parties")
+          await tx
+            .insert(parties)
+            .values(batch.rows.map((r) => ({ ...r, organizationId })));
+        else {
+          const added = await tx
+            .insert(catalogItems)
+            .values(batch.rows.map((r) => ({ ...r, organizationId })))
+            .onConflictDoNothing()
+            .returning({ id: catalogItems.id });
+          if (added.length !== batch.rows.length)
+            throw new ApiError(409, "SKU_EXISTS");
+        }
+        await audit(
+          tx,
+          actor,
+          "import." + batch.kind + ":" + batch.rows.length,
+        );
+        return batch.rows.length;
+      }),
     async auditTrail(org: string, q: string, page: number) {
       const pattern = "%" + q.replace(/[\\%_]/g, "\\$&") + "%";
       return db
@@ -124,7 +174,7 @@ export function createBusinessRepository(
     },
     async report(
       org: string,
-      kind: "aging" | "daily" | "stock",
+      kind: "aging" | "daily" | "stock" | "inventory" | "profit" | "cashflow",
       date: string,
       types: string[],
     ) {
@@ -133,6 +183,41 @@ export function createBusinessRepository(
         types.map((t) => sql`${t}`),
         sql`,`,
       );
+      if (kind === "profit" || kind === "cashflow") {
+        if (
+          !["INV", "BILL", ...(kind === "profit" ? ["CN", "DBN"] : [])].every(
+            (t) => types.includes(t),
+          )
+        )
+          throw new ApiError(403, "PERMISSION_DENIED");
+        const flows =
+          kind === "cashflow"
+            ? sql`select date,direction='in' as incoming,amount from payment_records where organization_id=${org} and status='active'`
+            : sql`select d.date,coalesce(parent.type,d.type)='INV' as incoming,case when d.type='CN' then -d.subtotal else d.subtotal end as amount
+        from documents d left join documents parent on d.type in ('CN','DBN') and parent.organization_id=d.organization_id and parent.id=d.source_document_id
+        where d.organization_id=${org} and d.status='approved' and d.deleted_at is null and d.type in ('INV','BILL','CN','DBN')`;
+        return (
+          await db.execute(sql`with flows as (${flows})
+          select to_char(date,'YYYY-MM') as month,
+          sum(case when incoming then amount else 0 end)::text as income,
+          sum(case when incoming then 0 else amount end)::text as expense,
+          sum(case when incoming then amount else -amount end)::text as net
+          from flows where date between date_trunc('year',${date}::date) and ${date}::date group by 1 order by 1 desc`)
+        ).rows;
+      }
+      if (kind === "inventory")
+        return (
+          await db.execute(sql`
+        with levels as (
+        select coalesce(d.details->>'warehouse','') as warehouse,c.sku,c.name,m.unit,sum(m.quantity) as balance
+        from stock_movements m join documents d on d.id=m.document_id and d.organization_id=m.organization_id
+        join catalog_items c on c.id=m.product_id and c.organization_id=m.organization_id
+        where m.organization_id=${org} group by 1,2,3,4)
+        select l.warehouse,l.sku,l.name,l.unit,l.balance::text as balance,coalesce(w.minimum,0)::text as minimum,
+        (l.balance<=coalesce(w.minimum,0))::text as low
+        from levels l left join warehouses w on w.organization_id=${org} and w.name=l.warehouse
+        order by (l.balance<=coalesce(w.minimum,0)) desc,l.warehouse,l.sku`)
+        ).rows;
       if (kind === "daily")
         return (
           await db.execute(sql`select p.date::text as date,p.direction as direction,p.method as method,count(*)::text as count,sum(p.amount)::text as amount
@@ -142,8 +227,8 @@ export function createBusinessRepository(
         ).rows;
       if (kind === "stock")
         return (
-          await db.execute(sql`select d.number,c.sku,c.name,m.unit,m.posted_at::text as time,m.quantity::text as quantity,
-        (sum(m.quantity) over(partition by m.product_id,m.unit order by m.posted_at,m.id))::text as balance
+          await db.execute(sql`select coalesce(d.details->>'warehouse','') as warehouse,d.number,c.sku,c.name,m.unit,m.posted_at::text as time,m.quantity::text as quantity,
+        (sum(m.quantity) over(partition by m.product_id,m.unit,d.details->>'warehouse' order by m.posted_at,m.id))::text as balance
         from stock_movements m join documents d on d.id=m.document_id join catalog_items c on c.id=m.product_id
         where m.organization_id=${org} and d.type in (${allowed}) order by m.posted_at desc,m.id desc`)
         ).rows;
@@ -201,7 +286,7 @@ export function createBusinessRepository(
           .select()
           .from(table)
           .where(condition)
-          .orderBy(table.name)
+          .orderBy(table.name, table.id)
           .limit(50)
           .offset((page - 1) * 50),
         db

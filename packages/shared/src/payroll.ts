@@ -8,6 +8,8 @@ export const payrollRules = z
     monthlyDivisor: z.number().int().min(1).max(31),
     overtimePercent: z.number().int().min(100).max(1000),
     offDayPercent: z.number().int().min(100).max(1000),
+    startMinute: z.number().int().min(0).max(1439).optional(),
+    approvedOtOnly: z.boolean().optional(),
     scheduledDays: z
       .array(z.number().int().min(1).max(31))
       .max(31)
@@ -27,13 +29,25 @@ export function monthRange(month: string) {
   return { start, end: start + days * 86400000, days };
 }
 export type WorkShift = { id: string; start: string; end: string | null };
+export type WorkEvent = {
+  id: string;
+  day: string;
+  kind: "holiday" | "leave" | "ot";
+  userId: string | null;
+  note: string;
+  minutes: number;
+  status: "pending" | "approved" | "rejected" | "withdrawn";
+};
 export function payrollTotal(
   month: string,
   shifts: WorkShift[],
   rule: PayrollRules,
   now: number,
+  events: WorkEvent[] = [],
 ) {
   const { start, end, days } = monthRange(month);
+  const first = Array<number>(days).fill(Infinity),
+    last = Array<number>(days).fill(0);
   const dailyMs = Array<number>(days).fill(0);
   let incomplete = false;
   for (const shift of shifts) {
@@ -44,6 +58,8 @@ export function payrollTotal(
     for (let t = from; t < to; ) {
       const index = Math.floor((t - start) / 86400000);
       const next = Math.min(to, start + (index + 1) * 86400000);
+      first[index] = Math.min(first[index], t);
+      last[index] = Math.max(last[index], next);
       dailyMs[index] += next - t;
       t = next;
     }
@@ -52,16 +68,43 @@ export function payrollTotal(
     overtime = 0,
     offDay = 0,
     missing = 0,
+    late = 0,
+    early = 0,
     attended = 0;
   dailyMs.forEach((ms, i) => {
     const minutes = Math.floor(ms / 60000);
-    if (!rule.scheduledDays.includes(i + 1)) {
-      offDay += minutes;
+    const day = bangkokDate(start + i * 86400000);
+    const approved = events.filter(
+      (e) => e.day === day && e.status === "approved",
+    );
+    const cap = rule.approvedOtOnly
+      ? (approved.find((e) => e.kind === "ot")?.minutes ?? 0)
+      : 1440;
+    const scheduled = rule.scheduledDays.includes(i + 1);
+    if (!scheduled || approved.some((e) => e.kind === "holiday")) {
+      offDay += Math.min(minutes, cap);
       return;
     }
-    if (minutes > 0) attended++;
+    if (approved.some((e) => e.kind === "leave") && !minutes) {
+      if (rule.basis !== "hourly") {
+        attended++;
+        regular += rule.minutesPerDay;
+      }
+      return;
+    }
+    if (minutes > 0) {
+      attended++;
+      if (rule.startMinute !== undefined) {
+        const expected = start + i * 86400000 + rule.startMinute * 60000;
+        late += Math.max(0, Math.floor((first[i] - expected) / 60000));
+        early += Math.max(
+          0,
+          Math.floor((expected + rule.minutesPerDay * 60000 - last[i]) / 60000),
+        );
+      }
+    }
     regular += Math.min(minutes, rule.minutesPerDay);
-    overtime += Math.max(0, minutes - rule.minutesPerDay);
+    overtime += Math.min(cap, Math.max(0, minutes - rule.minutesPerDay));
     if (
       start + (i + 1) * 86400000 <= now &&
       (rule.basis === "monthly" || minutes > 0)
@@ -91,6 +134,8 @@ export function payrollTotal(
     prorate(offDay, rule.offDayPercent);
   return {
     regular,
+    late,
+    early,
     overtime,
     offDay,
     missing: rule.basis === "hourly" ? 0 : missing,
@@ -104,6 +149,7 @@ export function payrollTotal(
 }
 export type PayrollStatement = ReturnType<typeof payrollTotal>;
 export interface WorkforceMonth {
+  events: WorkEvent[];
   shifts: WorkShift[];
   open: WorkShift | null;
   rules: PayrollRules | null;

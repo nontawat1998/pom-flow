@@ -1,3 +1,4 @@
+import { acquirePdf } from "./pdf-limit.js";
 import type { BusinessRepository } from "../business/business.repository.js";
 import { createDocumentPdf } from "./document.pdf.js";
 import { canManageMembers } from "@pom/shared";
@@ -249,7 +250,7 @@ export function documentRouter(
       });
     },
   );
-  let activePdfs = 0;
+
   router.get(
     "/organizations/:organizationId/documents/:documentId/pdf",
     async (req, res) => {
@@ -261,14 +262,11 @@ export function documentRouter(
       if (!doc) throw new ApiError(404, "DOCUMENT_NOT_FOUND");
       if (!can(tenant, doc.type) || !can(tenant, doc.type, "export"))
         throw new ApiError(403, "PERMISSION_DENIED");
-      if (activePdfs >= 2) {
-        res.set("Retry-After", "1");
-        throw new ApiError(429, "PDF_BUSY");
-      }
+
       const locale =
         z.enum(["th", "en", "zh-CN"]).optional().parse(req.query.locale) ??
         doc.outputLocale;
-      activePdfs++;
+      const release = acquirePdf(res);
       try {
         const names =
           (await business?.signerNames(
@@ -307,7 +305,7 @@ export function documentRouter(
           })
           .send(buffer);
       } finally {
-        activePdfs--;
+        release();
       }
     },
   );

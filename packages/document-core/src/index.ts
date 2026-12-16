@@ -35,6 +35,7 @@ export const documentDetailsSchema = z
     paymentId: z.uuid().optional(),
     dueDate: z.iso.date().optional(),
     validUntil: z.iso.date().optional(),
+    warehouse: z.string().trim().min(1).max(60).optional(),
     deliveryDate: z.iso.date().optional(),
     paymentTerms: z.string().trim().max(1000).default(""),
     deliveryTerms: z.string().trim().max(1000).default(""),

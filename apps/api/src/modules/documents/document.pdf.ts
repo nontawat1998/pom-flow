@@ -143,7 +143,7 @@ const labels = {
     return: "退回修改",
   },
 };
-function assetRoot() {
+export function assetRoot() {
   let current = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 9; i++) {
     const assets = join(current, "assets");

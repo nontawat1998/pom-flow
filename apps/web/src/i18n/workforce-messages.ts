@@ -38,7 +38,8 @@ export const workforceMessages = {
     net: "ค่าจ้างสุทธิ",
     noPay: "ยังไม่ได้กำหนดค่าจ้างสำหรับงวดนี้",
     incomplete: "มีกะที่ยังไม่ได้ลงเวลาออก ยอดจะปรับหลังปิดกะ",
-    notClosable: "ปิดงวดได้หลังสิ้นเดือน เมื่อปิดกะครบและยอดสุทธิไม่ติดลบ",
+    notClosable:
+      "ปิดงวดได้หลังสิ้นเดือน เมื่อปิดกะครบ พิจารณาคำขอครบ และยอดสุทธิไม่ติดลบ",
     changed: "เวลาเข้างานเปลี่ยนแล้ว กรุณาตรวจรายการล่าสุด",
     unavailable: "ระบบลงเวลารออัปเดตฐานข้อมูล",
     policy:
@@ -87,7 +88,7 @@ export const workforceMessages = {
     noPay: "Pay has not been set for this month",
     incomplete: "An open shift will be included after clock-out.",
     notClosable:
-      "Finalize after month-end, with all shifts closed and nonnegative net pay.",
+      "Finalize after month-end, with all requests reviewed, all shifts closed and nonnegative net pay.",
     changed: "Attendance has changed. Check the latest shift.",
     unavailable: "Attendance is awaiting the database update.",
     policy:
@@ -135,7 +136,7 @@ export const workforceMessages = {
     net: "实发工资",
     noPay: "尚未设置本月工资",
     incomplete: "存在未签退班次，签退后计入。",
-    notClosable: "月末后，所有班次签退且净额非负时可结算。",
+    notClosable: "月末后，审批完成，所有班次签退且净额非负时可结算。",
     changed: "考勤记录已变更，请查看最新记录。",
     unavailable: "考勤功能正在等待数据库更新。",
     policy:

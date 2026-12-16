@@ -443,6 +443,163 @@ describe("business APIs with local PostgreSQL only", () => {
       (await post(owner, api + "/payroll", { ...body, revision: 2 })).status,
     ).toBe(409);
   });
+  it("P5 controls work requests, locks closed months and protects multilingual payslips", async () => {
+    const api = root + "/workforce",
+      events = api + "/events";
+    const leave = {
+      kind: "leave",
+      note: "family",
+      minutes: 0,
+      day: "2024-04-01",
+    };
+    const ot = { ...leave, kind: "ot", minutes: 45 };
+    const pending = data(await post(owner, events, ot), 201);
+    const review = events + "/" + pending.id;
+    expect((await post(owner, review, { status: "approved" })).status).toBe(
+      403,
+    );
+    expect((await post(approver, review, { status: "withdrawn" })).status).toBe(
+      403,
+    );
+    expect(
+      data(await post(owner, review, { status: "withdrawn" })).status,
+    ).toBe("withdrawn");
+    const holiday = { ...leave, kind: "holiday", day: "2024-04-02" };
+    expect((await post(approver, events, holiday)).status).toBe(403);
+    data(await post(owner, events, holiday), 201);
+    const request = data(await post(approver, events, leave), 201);
+    expect((await post(approver, events, leave)).status).toBe(409);
+    const body = {
+      userId: approver.id,
+      month: "2024-04",
+      rules: {
+        basis: "monthly",
+        rate: 3000000,
+        minutesPerDay: 480,
+        monthlyDivisor: 30,
+        overtimePercent: 150,
+        offDayPercent: 200,
+        scheduledDays: [1, 2, 3],
+        additions: 0,
+        deductions: 0,
+      },
+      revision: 0,
+      close: true,
+    };
+    expect((await post(owner, api + "/payroll", body)).status).toBe(409);
+    const path = events + "/" + request.id;
+    expect((await post(approver, path, { status: "approved" })).status).toBe(
+      403,
+    );
+    expect((await post(other, path, { status: "approved" })).status).toBe(403);
+    data(await post(owner, path, { status: "approved" }));
+    expect((await post(owner, path, { status: "rejected" })).status).toBe(404);
+    const st = data(await post(owner, api + "/payroll", body)).statement;
+    expect(st.net).toBe(2900000);
+    expect(
+      (await post(approver, events, { ...leave, day: "2024-04-03" })).status,
+    ).toBe(409);
+    const history = api + "/history?userId=" + approver.id;
+    expect(data(await get(approver, history))).toContainEqual({
+      month: "2024-04",
+      net: 2900000,
+    });
+    expect(
+      (await get(approver, api + "/history?userId=" + owner.id)).status,
+    ).toBe(403);
+    for (const locale of ["th", "en", "zh-CN"]) {
+      const url = history + "&pdf=2024-04&locale=" + locale;
+      expect((await get(other, url)).status).toBe(403);
+      const file = await get(approver, url);
+      expect(file.status).toBe(200);
+      expect(file.body.subarray(0, 5).toString()).toBe("%PDF-");
+      expect(file.headers["cache-control"]).toBe("no-store");
+    }
+  }, 30000);
+  it("P5 imports validated batches atomically and scopes warehouses and movements", async () => {
+    const path = root + "/catalog/import",
+      item = {
+        kind: "product",
+        unit: "ea",
+        unitPrice: "100",
+        name: "P5 unique",
+        sku: "P5-1",
+      };
+    expect((await post(approver, path, [item])).status).toBe(403);
+    expect((await post(owner, path, [item, item])).status).toBe(409);
+    expect(data(await post(owner, path, [item]), 201)).toBe(1);
+    const product = data(await get(owner, root + "/catalog?q=P5")).rows[0];
+    const warehouse = "North";
+    data(
+      await post(owner, root + "/warehouses", {
+        name: warehouse,
+        minimum: "2",
+      }),
+    );
+    expect(data(await get(other, otherRoot + "/warehouses"))).toEqual([]);
+    const items = [
+      {
+        ...base("GRN").items[0],
+        productId: product.id,
+        quantity: "1",
+        unit: "ea",
+      },
+    ];
+    expect(
+      (
+        await post(
+          owner,
+          root + "/documents",
+          { ...base("GRN"), details: { warehouse: "missing" }, items },
+          randomUUID(),
+        )
+      ).status,
+    ).toBe(400);
+    const grn = await approve(
+      await create("GRN", { details: { warehouse }, items }),
+    );
+    const report = root + "/reports/inventory?date=2026-11-10";
+    expect(data(await get(owner, report))).toContainEqual(
+      expect.objectContaining({ warehouse, balance: "1.000", low: "true" }),
+    );
+    data(
+      await post(owner, root + "/documents/" + grn.id + "/void", {
+        reason: "wrong delivery",
+        replace: false,
+        revision: grn.revision,
+      }),
+    );
+    expect(data(await get(owner, report))).toContainEqual(
+      expect.objectContaining({ warehouse, balance: "0.000" }),
+    );
+  });
+  it("P5 separates billed revenue from cash collected", async () => {
+    const report = (kind: string) =>
+      root + "/reports/" + kind + "?date=2025-06-30";
+    const invoice = await approve(await create("INV", { date: "2025-06-12" }));
+    data(
+      await post(
+        owner,
+        root + "/payments",
+        {
+          direction: "in",
+          date: "2025-06-13",
+          amount: "120",
+          method: "cash",
+          allocations: [{ documentId: invoice.id, amount: "120" }],
+        },
+        randomUUID(),
+      ),
+      201,
+    );
+    expect(data(await get(owner, report("profit")))).toContainEqual(
+      expect.objectContaining({ month: "2025-06", net: "1000.00" }),
+    );
+    expect(data(await get(owner, report("cashflow")))).toContainEqual(
+      expect.objectContaining({ month: "2025-06", net: "120.00" }),
+    );
+    expect((await get(approver, report("profit"))).status).toBe(403);
+  });
   it("upgrades legacy data without changing passwords, custom grants or disabled menus", async () => {
     const row = (
       await pg.query(
@@ -1490,7 +1647,7 @@ describe("business APIs with local PostgreSQL only", () => {
       const { rows } = await pg.query<{ table_name: string }>(
         "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name <> 'sessions'",
       );
-      expect(rows).toHaveLength(31);
+      expect(rows).toHaveLength(33);
       for (const { table_name: table } of rows) {
         const query =
           "select count(*)::int as count,md5(string_agg(to_jsonb(t)::text,'' order by to_jsonb(t)::text)) as checksum from " +

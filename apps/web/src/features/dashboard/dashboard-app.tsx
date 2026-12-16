@@ -85,6 +85,7 @@ import {
   type DashboardDocument,
 } from "@pom/shared";
 import { supportedDocumentCodes, type DocumentInput } from "@pom/document-core";
+import { p5Messages } from "@/i18n/p5-messages";
 import { messages, documentLabels, type MessageKey } from "@/i18n/messages";
 import { documentMessages } from "@/i18n/document-messages";
 import { authMessages } from "@/i18n/auth-messages";
@@ -180,6 +181,23 @@ function AppShell({ initialPage }: { initialPage: string }) {
       ? canManageMembers(organization?.roleKey) &&
         can(access, "settings", "configure")
       : can(access, page));
+  const role = organization?.roleKey;
+  const shortcuts =
+    role === "sales"
+      ? ["QTN", "SO", "DN", "INV", "REC"]
+      : role === "purchasing"
+        ? ["PR", "RFQ", "PO", "GRN", "BILL"]
+        : role === "approver"
+          ? ["approvals", "documents"]
+          : canManageMembers(role)
+            ? ["approvals", "payments", "master", "settings"]
+            : ["documents", "approvals"];
+  const focus =
+    role === "sales" || role === "purchasing" || role === "approver"
+      ? role
+      : canManageMembers(role)
+        ? "manager"
+        : "viewer";
   const range = dateRange(period);
   const filter = new URLSearchParams({
     ...range,
@@ -767,6 +785,38 @@ function AppShell({ initialPage }: { initialPage: string }) {
               </Card>
             ) : (
               <>
+                <section className="flex flex-wrap items-center gap-2">
+                  <strong>{p5Messages[locale][focus]}</strong>
+                  {shortcuts
+                    .filter((code) => can(access, code))
+                    .map((code) => (
+                      <Button
+                        key={code}
+                        variant="outline"
+                        onClick={() => navigate(code)}
+                      >
+                        {supported(code)
+                          ? documentLabels[locale][code] +
+                            " (" +
+                            (summary.data.distribution.find(
+                              (row) => row.type === code,
+                            )?.count ?? 0) +
+                            ")"
+                          : code === "payments"
+                            ? b.payments
+                            : code === "master"
+                              ? b.master
+                              : code === "approvals"
+                                ? t("approvals") +
+                                  " (" +
+                                  (inbox.data?.total ?? 0) +
+                                  ")"
+                                : code === "settings"
+                                  ? t("settings")
+                                  : t("documents")}
+                      </Button>
+                    ))}
+                </section>
                 <section className="metrics">
                   {[
                     {
@@ -817,7 +867,11 @@ function AppShell({ initialPage }: { initialPage: string }) {
                   from={range.from}
                   money={money}
                 />
-                <div className="records-grid">
+                <div
+                  className={
+                    can(access, "approvals") ? "records-grid" : "grid gap-4"
+                  }
+                >
                   <Card className="card recent-card">
                     <div className="section-heading">
                       <h2>{t("recent")}</h2>
@@ -848,52 +902,57 @@ function AppShell({ initialPage }: { initialPage: string }) {
                       <EmptyState locale={locale} />
                     )}
                   </Card>
-                  <Card className="card approvals-card">
-                    <div className="section-heading">
-                      <h2>
-                        {t("approvals")} ({inbox.data?.total ?? 0})
-                      </h2>
-                      {can(access, "approvals") && (
-                        <Button
-                          variant="ghost"
-                          className="text-link"
-                          onClick={() => navigate("approvals")}
-                        >
-                          {t("viewAll")}
-                          <ArrowRight size={17} />
-                        </Button>
-                      )}
-                    </div>
-                    {inbox.error ? (
-                      <ErrorState
-                        locale={locale}
-                        retry={() => void inbox.refetch()}
-                      />
-                    ) : inbox.data?.rows.length ? (
-                      <div className="approval-list">
-                        {inbox.data.rows.slice(0, 3).map((doc) => (
+                  {can(access, "approvals") && (
+                    <Card
+                      className="card approvals-card"
+                      style={role === "approver" ? { order: -1 } : undefined}
+                    >
+                      <div className="section-heading">
+                        <h2>
+                          {t("approvals")} ({inbox.data?.total ?? 0})
+                        </h2>
+                        {can(access, "approvals") && (
                           <Button
                             variant="ghost"
-                            className="approval-item"
-                            key={doc.id}
-                            onClick={() => setSelectedId(doc.id)}
+                            className="text-link"
+                            onClick={() => navigate("approvals")}
                           >
-                            <span className="document-icon">
-                              <FileText size={22} />
-                            </span>
-                            <span className="approval-copy">
-                              <strong>{doc.number}</strong>
-                              <small>{doc.party}</small>
-                            </span>
-                            <span>{money(doc.total, locale)}</span>
-                            <ChevronRight size={16} />
+                            {t("viewAll")}
+                            <ArrowRight size={17} />
                           </Button>
-                        ))}
+                        )}
                       </div>
-                    ) : (
-                      <p className="empty">{d.noApproval}</p>
-                    )}
-                  </Card>
+                      {inbox.error ? (
+                        <ErrorState
+                          locale={locale}
+                          retry={() => void inbox.refetch()}
+                        />
+                      ) : inbox.data?.rows.length ? (
+                        <div className="approval-list">
+                          {inbox.data.rows.slice(0, 3).map((doc) => (
+                            <Button
+                              variant="ghost"
+                              className="approval-item"
+                              key={doc.id}
+                              onClick={() => setSelectedId(doc.id)}
+                            >
+                              <span className="document-icon">
+                                <FileText size={22} />
+                              </span>
+                              <span className="approval-copy">
+                                <strong>{doc.number}</strong>
+                                <small>{doc.party}</small>
+                              </span>
+                              <span>{money(doc.total, locale)}</span>
+                              <ChevronRight size={16} />
+                            </Button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="empty">{d.noApproval}</p>
+                      )}
+                    </Card>
+                  )}
                 </div>
               </>
             )

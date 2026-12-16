@@ -351,6 +351,7 @@ export function ConversionEditor({
         taxRate: target === "WHT" ? "0" : document.taxRate,
         details: {
           ...document.details,
+          warehouse: undefined,
           dueDate: undefined,
           validUntil: undefined,
           deliveryDate: undefined,

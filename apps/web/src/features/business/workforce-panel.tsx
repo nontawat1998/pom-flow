@@ -11,6 +11,8 @@ import {
 } from "@pom/shared";
 import { apiRequest, ApiClientError } from "@/lib/api";
 import { businessError } from "./helpers";
+import { p5Messages } from "@/i18n/p5-messages";
+import { TimeRequests, PayHistory } from "./workforce-extras";
 import { workforceMessages } from "@/i18n/workforce-messages";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -52,7 +54,11 @@ export function WorkforcePanel({
     queryKey: ["workforce-people", organizationId, self],
     enabled: manager,
     queryFn: async () =>
-      (await apiRequest(root + "/people")) as { id: string; name: string }[],
+      (await apiRequest(root + "/people")) as {
+        id: string;
+        name: string;
+        pending: number;
+      }[],
     retry: false,
   });
   const key = ["workforce", organizationId, id, month];
@@ -141,6 +147,9 @@ export function WorkforcePanel({
                 {people.data.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
+                    {p.pending
+                      ? " · " + p5Messages[locale].pending + " " + p.pending
+                      : ""}
                   </option>
                 ))}
               </NativeSelect>
@@ -177,6 +186,12 @@ export function WorkforcePanel({
             <p className="muted">{t.empty}</p>
           ))}
       </Card>
+      {v && (
+        <TimeRequests
+          key={id + month}
+          {...{ root, id, self, csrf, manager, locale, month, v }}
+        />
+      )}
       {manager && v && !v.closed && (
         <PayRules
           key={[id, month, v.revision].join("/")}
@@ -184,6 +199,11 @@ export function WorkforcePanel({
           saved={(next) => client.setQueryData(key, next)}
         />
       )}
+      <PayHistory
+        key={id}
+        {...{ root, id, locale }}
+        revision={v?.revision ?? 0}
+      />
       {v && (
         <Card className="card business-card">
           <div className="section-heading">
@@ -196,6 +216,8 @@ export function WorkforcePanel({
             <>
               <dl className="grid gap-2">
                 {[
+                  [p5Messages[locale].late, v.statement.late ?? "—"],
+                  [p5Messages[locale].early, v.statement.early ?? "—"],
                   [t.regular, v.statement.regular],
                   [t.ot, v.statement.overtime + " / " + v.statement.offDay],
                   [t.base, currency(v.statement.base)],
@@ -270,6 +292,12 @@ function PayRules({
       overtimePercent: num("overtimePercent"),
       offDayPercent: num("offDayPercent"),
       scheduledDays: days,
+      approvedOtOnly: form.has("approvedOtOnly"),
+      startMinute: form.get("shift")
+        ? String(form.get("shift"))
+            .split(":")
+            .reduce((a, b) => a * 60 + Number(b), 0)
+        : undefined,
       additions: amount("additions"),
       deductions: amount("deductions"),
     });
@@ -378,6 +406,30 @@ function PayRules({
             ))}
           </div>
         </fieldset>
+        <div className="form-grid">
+          <Label>
+            {p5Messages[locale].shift}
+            <Input
+              type="time"
+              name="shift"
+              defaultValue={
+                v.rules?.startMinute === undefined
+                  ? ""
+                  : new Date(v.rules.startMinute * 60000)
+                      .toISOString()
+                      .slice(11, 16)
+              }
+            />
+          </Label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="approvedOtOnly"
+              defaultChecked={v.rules?.approvedOtOnly}
+            />
+            {p5Messages[locale].only}
+          </label>
+        </div>
         <p className="muted">{t.policy}</p>
         <div className="form-grid">
           {field("additions", 0, 0, 9999999.99, true)}

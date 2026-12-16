@@ -1,4 +1,5 @@
 "use client";
+import { p5Messages } from "@/i18n/p5-messages";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Locale } from "@pom/shared";
@@ -15,7 +16,19 @@ const columns = {
   audit: ["time", "actor", "action"],
   aging: ["number", "type", "party", "date", "due", "bucket", "remaining"],
   daily: ["date", "direction", "method", "count", "amount"],
-  stock: ["time", "number", "sku", "name", "unit", "quantity", "balance"],
+  inventory: ["warehouse", "sku", "name", "unit", "balance", "minimum", "low"],
+  profit: ["month", "income", "expense", "net"],
+  cashflow: ["month", "income", "expense", "net"],
+  stock: [
+    "warehouse",
+    "time",
+    "number",
+    "sku",
+    "name",
+    "unit",
+    "quantity",
+    "balance",
+  ],
 } as const;
 type Row = Record<string, string | null>;
 const xml = (value: string) =>
@@ -24,7 +37,11 @@ const xml = (value: string) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
-function download(rows: string[][], format: "csv" | "xml", name: string) {
+export function download(
+  rows: string[][],
+  format: "csv" | "xml",
+  name: string,
+) {
   const excel = format === "xml";
   const csv = (v: string) =>
     '"' +
@@ -65,20 +82,27 @@ export function OperationsPanel({
   organizationId,
   locale,
   mode,
+  financials,
+  profitability,
 }: {
+  financials?: boolean;
+  profitability?: boolean;
   organizationId: string;
   locale: Locale;
   mode: "audit" | "stock" | "finance";
 }) {
-  const t = operationsMessages[locale],
+  const t = { ...p5Messages[locale], ...operationsMessages[locale] },
     b = businessMessages[locale];
-  const [report, setReport] = useState<"aging" | "daily">("aging"),
+  const [report, setReport] = useState<
+      "aging" | "daily" | "cashflow" | "profit" | "stock" | "inventory"
+    >(mode === "stock" ? "inventory" : "aging"),
+    [side, setSide] = useState(""),
     [date, setDate] = useState(today),
     [page, setPage] = useState(1),
     [q, setQ] = useState(""),
     [exportError, setExportError] = useState(false),
     [exporting, setExporting] = useState(false);
-  const kind = mode === "finance" ? report : mode,
+  const kind = mode === "audit" ? mode : report,
     fields = columns[kind],
     base = "/organizations/" + organizationId;
   const path =
@@ -92,6 +116,9 @@ export function OperationsPanel({
   function rowValues(row: Row) {
     return fields.map((field) => {
       const value = row[field] ?? "";
+      if (field === "warehouse") return value || t.main;
+      if (field === "low") return value === "true" ? t.alert : t.normal;
+      if (field === "type") return value === "INV" ? t.receivable : t.payable;
       if (field === "time")
         return new Date(value).toLocaleString(locale, {
           timeZone: "Asia/Bangkok",
@@ -107,13 +134,15 @@ export function OperationsPanel({
       return value;
     });
   }
+  const filterSide = (rows: Row[]) =>
+    kind === "aging" && side ? rows.filter((row) => row.type === side) : rows;
   async function exportRows(format: "xml" | "csv") {
     setExporting(true);
     setExportError(false);
     try {
       const rows = (await apiRequest(path + "&export=1")) as Row[];
       download(
-        [fields.map((f) => t[f]), ...rows.map(rowValues)],
+        [fields.map((f) => t[f]), ...filterSide(rows).map(rowValues)],
         format,
         kind + "-" + date,
       );
@@ -123,13 +152,13 @@ export function OperationsPanel({
       setExporting(false);
     }
   }
-  const rows = query.data ?? [],
+  const rows = filterSide(query.data ?? []),
     shown = kind === "audit" ? rows : rows.slice((page - 1) * 50, page * 50);
   return (
     <section className="card business-card">
       <div className="section-heading">
         <h2>{t[kind]}</h2>
-        {mode === "finance" && (
+        {mode !== "audit" && (
           <Label>
             {t.selection}
             <NativeSelect
@@ -139,13 +168,49 @@ export function OperationsPanel({
                 setPage(1);
               }}
             >
-              <option value="aging">{t.aging}</option>
-              <option value="daily">{t.daily}</option>
+              {(mode === "stock"
+                ? (["inventory", "stock"] as const)
+                : (["aging", "daily", "cashflow", "profit"] as const)
+              )
+                .filter((code) =>
+                  code === "profit"
+                    ? profitability
+                    : code === "cashflow"
+                      ? financials
+                      : true,
+                )
+                .map((code) => (
+                  <option key={code} value={code}>
+                    {t[code]}
+                  </option>
+                ))}
             </NativeSelect>
           </Label>
         )}
       </div>
-      {kind === "daily" && (
+      {kind === "profit" && <p className="muted">{t.profitHint}</p>}
+      {kind === "aging" && (
+        <Label>
+          {t.type}
+          <NativeSelect
+            value={side}
+            onChange={(e) => {
+              setSide(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">{t.all}</option>
+            <option value="INV">{t.receivable}</option>
+            <option value="BILL">{t.payable}</option>
+          </NativeSelect>
+        </Label>
+      )}
+      {kind === "inventory" && rows.some((r) => r.low === "true") && (
+        <p className="notice" role="status">
+          {t.alert} · {rows.filter((r) => r.low === "true").length}
+        </p>
+      )}
+      {["daily", "profit", "cashflow"].includes(kind) && (
         <Label>
           {t.date}
           <Input
@@ -198,7 +263,11 @@ export function OperationsPanel({
                   <tr key={row.id ?? i}>
                     {rowValues(row).map((v, i) => (
                       <td key={fields[i]} className="border-b p-2">
-                        {v || "—"}
+                        {fields[i] === "low" && row.low === "true" ? (
+                          <strong className="text-destructive">{v}</strong>
+                        ) : (
+                          v || "—"
+                        )}
                       </td>
                     ))}
                   </tr>

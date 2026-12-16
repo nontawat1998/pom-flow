@@ -43,6 +43,8 @@ const tables = [
   "recovery_requests",
   "attendance_shifts",
   "payroll_periods",
+  "work_events",
+  "warehouses",
 ] as const;
 type Dump = Record<string, Record<string, unknown>[]>;
 // POMBACK1 materializes JSON in memory. Reserve space before fetching rows.
@@ -172,6 +174,10 @@ export async function restoreBackup(
       { maxOutputLength: backupLimit },
     ).toString(),
   ) as Dump;
+  if (!("work_events" in dump) && !("warehouses" in dump)) {
+    dump.work_events = [];
+    dump.warehouses = [];
+  }
   if (!("attendance_shifts" in dump) && !("payroll_periods" in dump)) {
     dump.attendance_shifts = [];
     dump.payroll_periods = [];

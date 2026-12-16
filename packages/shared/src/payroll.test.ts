@@ -100,6 +100,34 @@ describe("workforce payroll in satang and Bangkok local dates", () => {
       net: 3054,
     });
   });
+  it("applies approved overtime caps and tracks shift boundaries without double deduction", () => {
+    const rules = { ...rule, startMinute: 480, approvedOtOnly: true };
+    const day = "2026-02-02";
+    const summary = payrollTotal(
+      month,
+      [shift(day, "08:15", "18:00"), shift("2026-02-03", "08:00", "15:30")],
+      rules,
+      monthRange(month).end,
+      [
+        {
+          day,
+          id: "a",
+          kind: "ot",
+          userId: "b",
+          minutes: 60,
+          note: "test",
+          status: "approved",
+        },
+      ],
+    );
+    expect(summary).toMatchObject({
+      late: 15,
+      early: 30,
+      overtime: 60,
+      missing: 510,
+      otPay: 18750,
+    });
+  });
   it("caps absence at the monthly base without removing additions", () => {
     expect(
       payrollTotal(

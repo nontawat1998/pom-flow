@@ -1,3 +1,6 @@
+import { acquirePdf } from "../documents/pdf-limit.js";
+import { payslip } from "./payslip.js";
+import type { PayrollStatement, PayrollRules } from "@pom/shared";
 import { Router } from "express";
 import { z } from "zod";
 import { rateLimit } from "express-rate-limit";
@@ -106,6 +109,81 @@ export function businessRouter(
       ),
     });
   });
+  router.post(workforce + "/events", guards.origin, async (req, res) => {
+    const input = z
+      .object({
+        day: z.iso.date().regex(/^20/),
+        kind: z.enum(["leave", "holiday", "ot"]),
+        note: z.string().trim().min(1).max(250),
+        minutes: z.number().int().min(0).max(1440),
+      })
+      .strict()
+      .refine((v) => (v.kind === "ot" ? v.minutes > 0 : v.minutes === 0))
+      .parse(req.body);
+    const c = await context(req, "", "view", true);
+    res
+      .status(201)
+      .json({ data: await c.repository.workforce.request(c.actor, input) });
+  });
+  router.post(workforce + "/events/:id", guards.origin, async (req, res) => {
+    const status = z
+      .enum(["approved", "rejected", "withdrawn"])
+      .parse(req.body?.status);
+    const c =
+      status === "withdrawn"
+        ? await context(req, "", "view", true)
+        : await context(req, "settings", "configure", true);
+    res.json({
+      data: await c.repository.workforce.review(
+        c.actor,
+        z.uuid().parse(req.params.id),
+        status,
+      ),
+    });
+  });
+  router.get(workforce + "/history", async (req, res) => {
+    const c = await context(req, ""),
+      id = z.uuid().parse(req.query.userId);
+    const rows = await c.repository.workforce.history(
+      c.actor,
+      id,
+      payMonth.optional().parse(req.query.pdf),
+    );
+    if (!req.query.pdf) {
+      res.json({
+        data: rows.map((r) => ({
+          month: r.month,
+          net: (r.statement as PayrollStatement).net,
+        })),
+      });
+      return;
+    }
+    const month = payMonth.parse(req.query.pdf),
+      locale = z.enum(["th", "en", "zh-CN"]).parse(req.query.locale);
+    const row = rows.find((r) => r.month === month);
+    if (!row) throw new ApiError(404, "NOT_FOUND");
+    const st = row.statement as PayrollStatement & {
+      name?: string;
+      org?: string;
+    };
+    const release = acquirePdf(res);
+    try {
+      const file = await payslip(
+        locale,
+        month,
+        st.name ?? row.name,
+        st.org ?? row.org,
+        st,
+        row.rules as PayrollRules,
+      );
+      res
+        .type("application/pdf")
+        .attachment("payslip-" + month + ".pdf")
+        .send(file);
+    } finally {
+      release();
+    }
+  });
   for (const event of ["clock-in", "clock-out"] as const) {
     router.post(workforce + "/" + event, guards.origin, async (req, res) => {
       const c = await context(req, "", "view", true);
@@ -155,7 +233,60 @@ export function businessRouter(
       );
     },
   );
+  router.get("/organizations/:organizationId/warehouses", async (req, res) => {
+    const c = await context(req, "");
+    if (
+      !["master", "GRN", "DN"].some(
+        (k) => can(c.tenant, k) || can(c.tenant, k, "create"),
+      )
+    )
+      throw new ApiError(403, "PERMISSION_DENIED");
+    res.json({ data: await c.repository.warehouses(c.tenant.organizationId) });
+  });
+  router.post(
+    "/organizations/:organizationId/warehouses",
+    guards.origin,
+    async (req, res) => {
+      const c = await context(req, "settings", "configure", true);
+      const value = z
+        .object({
+          name: z.string().trim().min(1).max(60),
+          minimum: z.string().regex(/^\d{1,9}(\.\d{1,3})?$/),
+        })
+        .strict()
+        .parse(req.body);
+      res.json({ data: await c.repository.warehouse(c.actor, value) });
+    },
+  );
   for (const kind of ["parties", "catalog"] as const) {
+    router.post(
+      `/organizations/:organizationId/${kind}/import`,
+      guards.origin,
+      async (req, res) => {
+        const c = await context(req, "master", "create", true);
+        const batch =
+          kind === "parties"
+            ? {
+                kind,
+                rows: z
+                  .array(businessPartySchema)
+                  .min(1)
+                  .max(500)
+                  .parse(req.body),
+              }
+            : {
+                kind,
+                rows: z
+                  .array(catalogItemSchema)
+                  .min(1)
+                  .max(500)
+                  .parse(req.body),
+              };
+        res
+          .status(201)
+          .json({ data: await c.repository.importMaster(c.actor, batch) });
+      },
+    );
     router.get(`/organizations/:organizationId/${kind}`, async (req, res) => {
       const c = await context(req, "master"),
         q = pageQuery.parse(req.query);
@@ -286,15 +417,18 @@ export function businessRouter(
   router.get(
     "/organizations/:organizationId/reports/:kind",
     async (req, res) => {
-      const kind = z.enum(["aging", "daily", "stock"]).parse(req.params.kind);
-      const c = await context(req, kind === "stock" ? "master" : "payments");
+      const kind = z
+        .enum(["aging", "daily", "stock", "inventory", "cashflow", "profit"])
+        .parse(req.params.kind);
+      const stock = kind === "stock" || kind === "inventory";
+      const c = await context(req, stock ? "master" : "payments");
       const date = z.iso.date().parse(req.query.date);
       const types = visibleTypes(c.tenant)
         .filter(
           (t) => req.query.export !== "1" || can(c.tenant, t.code, "export"),
         )
         .map((t) => t.code);
-      if (kind === "stock" && !(types.includes("GRN") && types.includes("DN")))
+      if (stock && !(types.includes("GRN") && types.includes("DN")))
         throw new ApiError(403, "PERMISSION_DENIED");
       res.json({
         data: await c.repository.report(

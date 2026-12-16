@@ -170,6 +170,10 @@ export function PaymentsPanel({
         organizationId={organizationId}
         locale={locale}
         mode="finance"
+        financials={["INV", "BILL"].every((k) => can(access, k))}
+        profitability={["INV", "BILL", "CN", "DBN"].every((k) =>
+          can(access, k),
+        )}
       />
       <Dialog
         open={open}

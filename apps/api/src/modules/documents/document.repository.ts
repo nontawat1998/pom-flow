@@ -10,6 +10,7 @@ import {
   paymentRecords,
   paymentAllocations,
   documentItems,
+  warehouses,
   stockMovements,
   documentSequences,
   auditLogs,
@@ -63,6 +64,26 @@ async function nextDocumentNumber(
     })
     .returning();
   return `${numbering?.prefix ?? type}${numbering?.includeYear === false ? "" : "-" + year}-${String(sequence.value).padStart(numbering?.padding ?? 6, "0")}`;
+}
+async function checkWarehouse(
+  tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
+  org: string,
+  input: DocumentInput,
+) {
+  if (!input.details.warehouse) return;
+  if (!["GRN", "DN"].includes(input.type))
+    throw new ApiError(400, "INVALID_INPUT");
+  const [found] = await tx
+    .select()
+    .from(warehouses)
+    .where(
+      and(
+        eq(warehouses.organizationId, org),
+        eq(warehouses.name, input.details.warehouse),
+      ),
+    )
+    .for("share");
+  if (!found) throw new ApiError(400, "INVALID_INPUT");
 }
 async function resolveMaster(
   tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
@@ -478,6 +499,7 @@ export function createDocumentRepository(
               paymentId: doc.paymentRecordId,
             },
           };
+        await checkWarehouse(tx, actor.organizationId, input);
         const refreshedIssuer = input.refreshIssuer
           ? (
               await tx
@@ -800,6 +822,7 @@ export function createDocumentRepository(
             throw new ApiError(400, "SOURCE_DOCUMENT_REQUIRED");
           input = await resolveMaster(tx, tenant.organizationId, input);
         }
+        await checkWarehouse(tx, tenant.organizationId, input);
         calculated = calculateDocument(input);
         const configRow = (
           await tx

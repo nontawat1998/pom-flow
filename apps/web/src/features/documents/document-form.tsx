@@ -1,4 +1,5 @@
 "use client";
+import { p5Messages } from "@/i18n/p5-messages";
 import { memberProfileMessages } from "@/i18n/member-profile-messages";
 import { notify } from "@/components/ui/notifications";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -77,6 +78,15 @@ export function DocumentForm({
     m = managementMessages[locale],
     client = useQueryClient(),
     start = initial ?? seed;
+  const stock = ["GRN", "DN"].includes(type);
+  const warehouses = useQuery({
+    queryKey: ["warehouses", organizationId],
+    enabled: stock,
+    queryFn: async () =>
+      (await apiRequest(
+        "/organizations/" + organizationId + "/warehouses",
+      )) as { name: string }[],
+  });
   const blank = (): Line => ({
     key: crypto.randomUUID(),
     productId: null,
@@ -625,6 +635,28 @@ export function DocumentForm({
           <section className="form-section">
             <h3>{b.details}</h3>
             <div className="form-grid">
+              {stock && (
+                <Label>
+                  {p5Messages[locale].warehouse}
+                  <NativeSelect
+                    value={details.warehouse ?? ""}
+                    onChange={(e) =>
+                      setDetails({
+                        ...details,
+                        warehouse: e.target.value || undefined,
+                      })
+                    }
+                  >
+                    <option value="">{p5Messages[locale].main}</option>
+                    {warehouses.data?.map((w) => (
+                      <option value={w.name} key={w.name}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {warehouses.error && <span role="alert">{b.error}</span>}
+                </Label>
+              )}
               {dateKeys.map(({ key, required }) => (
                 <Label key={key}>
                   {b[key]}

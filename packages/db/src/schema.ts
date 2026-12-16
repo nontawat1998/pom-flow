@@ -809,3 +809,42 @@ export const memberProfiles = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+export const workEvents = pgTable(
+  "work_events",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id").references(() => users.id),
+    day: date().notNull(),
+    kind: text().notNull(),
+    note: text().notNull(),
+    minutes: integer().notNull(),
+    status: text().notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("work_events_month").on(t.organizationId, t.day, t.userId),
+    check("work_event_scope", sql`(${t.kind}='holiday')=(${t.userId} is null)`),
+  ],
+);
+export const warehouses = pgTable(
+  "warehouses",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text().notNull(),
+    minimum: numeric({ precision: 12, scale: 3 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.name] })],
+);

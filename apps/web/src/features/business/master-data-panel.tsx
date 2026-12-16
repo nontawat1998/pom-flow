@@ -1,4 +1,6 @@
 "use client";
+import { MasterExcel } from "./master-excel";
+import { p5Messages } from "@/i18n/p5-messages";
 import { OperationsPanel } from "./operations-panel";
 import { ActionIcon } from "@/components/ui/action-icon";
 import { useConfirm } from "@/components/ui/confirmation-provider";
@@ -111,6 +113,11 @@ export function MasterDataPanel({
               </Button>
             )}
           </div>
+          <MasterExcel
+            key={kind}
+            {...{ organizationId, csrf, locale, kind }}
+            create={can(access, "master", "create")}
+          />
           <div className="business-filters">
             <InputGroup className="member-search">
               <InputGroupAddon>
@@ -222,11 +229,16 @@ export function MasterDataPanel({
           )}
         </Card>
         {kind === "catalog" && can(access, "GRN") && can(access, "DN") && (
-          <OperationsPanel
-            organizationId={organizationId}
-            locale={locale}
-            mode="stock"
-          />
+          <>
+            {can(access, "settings", "configure") && (
+              <WarehouseForm {...{ organizationId, csrf, locale }} />
+            )}
+            <OperationsPanel
+              organizationId={organizationId}
+              locale={locale}
+              mode="stock"
+            />
+          </>
         )}
         <Dialog
           open={editor !== null}
@@ -497,5 +509,79 @@ export function MasterEditor({
         </Alert>
       )}
     </form>
+  );
+}
+function WarehouseForm({
+  organizationId,
+  csrf,
+  locale,
+}: {
+  organizationId: string;
+  csrf: string;
+  locale: Locale;
+}) {
+  const t = p5Messages[locale],
+    client = useQueryClient(),
+    path = "/organizations/" + organizationId + "/warehouses";
+  const list = useQuery({
+    queryKey: ["warehouses", organizationId],
+    queryFn: async () =>
+      (await apiRequest(path)) as { name: string; minimum: string }[],
+  });
+  const [status, setStatus] = useState("");
+  return (
+    <Card className="card business-card">
+      <h2>{t.saveWarehouse}</h2>
+      <div className="flex flex-wrap gap-2">
+        {list.data?.map((w) => (
+          <span key={w.name} className="badge">
+            {w.name} · {w.minimum}
+          </span>
+        ))}
+      </div>
+      <form
+        className="form-grid"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          setStatus("");
+          try {
+            await apiRequest(path, {
+              body: Object.fromEntries(new FormData(form)),
+              csrf,
+            });
+            form.reset();
+            setStatus(t.saved);
+            await client.invalidateQueries({
+              queryKey: ["warehouses", organizationId],
+            });
+            await client.invalidateQueries({
+              queryKey: ["operations", organizationId],
+            });
+          } catch {
+            setStatus(businessMessages[locale].error);
+          }
+        }}
+      >
+        <Label>
+          {t.warehouse}
+          <Input name="name" required maxLength={60} />
+        </Label>
+        <Label>
+          {t.minimum}
+          <Input
+            name="minimum"
+            type="number"
+            step="0.001"
+            min="0"
+            max="999999999.999"
+            required
+            defaultValue="0"
+          />
+        </Label>
+        <Button>{t.saveWarehouse}</Button>
+      </form>
+      <p role="status">{status}</p>
+    </Card>
   );
 }
